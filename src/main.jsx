@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useRef, Component } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Routes, Route, Navigate, useNavigate, useParams, useSearchParams, useLocation, Link } from 'react-router-dom';
-import { LayoutDashboard, Users, Package, Receipt, User, LogOut, Building2, Clock3, CreditCard, CheckCircle2, ArrowLeft, ArrowRight, Menu, X, Settings, Edit3, Save, ShieldCheck, Lock, Phone, RotateCw, AlertCircle, AlertTriangle, Headphones, Plus, Eye, LogIn, ExternalLink, FileText, BellRing, Bug, MessageSquare, Sparkles, ShoppingCart } from 'lucide-react';
+import { LayoutDashboard, Users, Package, Receipt, User, LogOut, Building2, Clock3, CreditCard, CheckCircle2, ArrowLeft, ArrowRight, Menu, X, Settings, Edit3, Save, ShieldCheck, Lock, Phone, RotateCw, AlertCircle, AlertTriangle, Headphones, Plus, Eye, LogIn, ExternalLink, FileText, BellRing, Bug, MessageSquare, Sparkles, ShoppingCart, Award } from 'lucide-react';
 import { api } from './services/api';
 import { initClientLogger, logError } from './services/logger';
 import { initPerformanceMonitoring } from './services/vitals';
@@ -34,6 +34,8 @@ import { ERPAdminPricingManagement } from './components/Admin/ERPAdminPricingMan
 import { AdminUsersManagement } from './components/Admin/AdminUsersManagement';
 import { AdminOrdersManagement } from './components/Admin/AdminOrdersManagement';
 import { AdminSubscriptionsManagement } from './components/Admin/AdminSubscriptionsManagement';
+import { UserPartnerView } from './components/Partner/UserPartnerView';
+import { AdminPartnersManagement } from './components/Admin/AdminPartnersManagement';
 import { ThemeToggle } from './components/Common/ThemeToggle';
 import { SalesPerformanceChart } from './components/Dashboard/SalesPerformanceChart';
 import './styles/app.css';
@@ -1171,6 +1173,7 @@ function Plans() {
 const userNav = [
   ['overview', 'داشبورد', LayoutDashboard],
   ['payments', 'پرداخت‌ها', Receipt],
+  ['partners', 'نمایندگی و کسب درآمد', Award],
   ['support', 'پشتیبانی', Headphones],
   ['profile', 'تنظیمات حساب', Settings],
 ];
@@ -1230,6 +1233,7 @@ function Shell({ admin = false, tab, setTab, children, name, role }) {
       ['packages', 'سیستم قیمت‌گذاری و تب‌ها', Package],
       ['orders', 'خرید و تراکنش‌ها', CreditCard],
       ['subscriptions', 'اشتراک‌ها و آزمایشی', Clock3],
+      ['partners', 'مدیریت نمایندگان', Award],
       ['tickets', 'مدیریت تیکت‌های پشتیبانی', Headphones],
       ['gateways', 'درگاه شاپرک و SMS.ir', MessageSquare],
       ['audit', 'لاگ‌های امنیتی (Audit)', ShieldCheck],
@@ -1241,6 +1245,7 @@ function Shell({ admin = false, tab, setTab, children, name, role }) {
       ['support', 'مدیریت تیکت‌های پشتیبانی', Headphones],
       ['overview', 'داشبورد', LayoutDashboard],
       ['payments', 'پرداخت‌ها', Receipt],
+      ['partners', 'نمایندگی و کسب درآمد', Award],
       ['profile', 'تنظیمات حساب', Settings],
     ] : userNav
   );
@@ -1886,6 +1891,9 @@ function Dashboard() {
       {tab === 'payments' && (
         <UserPaymentsView />
       )}
+      {tab === 'partners' && (
+        <UserPartnerView />
+      )}
       {tab === 'support' && (
         <UserTicketsView />
       )}
@@ -2229,6 +2237,9 @@ function AdminContent({ tab, data, reload }) {
   if (tab === 'subscriptions') {
     return <AdminSubscriptionsManagement onReloadParent={reload} />;
   }
+  if (tab === 'partners') {
+    return <AdminPartnersManagement />;
+  }
   return null;
 }
 
@@ -2472,6 +2483,16 @@ function WorkspaceRoute() {
 }
 
 function App() {
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const ref = params.get('ref');
+      if (ref && ref.trim()) {
+        localStorage.setItem('karovita_pending_ref', ref.trim().toUpperCase());
+      }
+    } catch {}
+  }, []);
+
   return (
     <BrowserRouter>
       <OfflineBanner />
