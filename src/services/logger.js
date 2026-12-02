@@ -10,15 +10,31 @@ let isInitialized = false;
 export function initClientLogger() {
   if (isInitialized || typeof window === 'undefined') return;
 
-  // Capture global JavaScript runtime errors
-  window.addEventListener('error', (event) => {
-    logError(event.error || new Error(event.message || 'Script Error'), {
-      source: 'window.onerror',
-      filename: event.filename,
-      lineno: event.lineno,
-      colno: event.colno,
-    });
-  });
+  // Capture global JavaScript runtime errors AND resource load failures (script/img/link)
+  window.addEventListener(
+    'error',
+    (event) => {
+      if (event?.target && event.target !== window && !(event instanceof ErrorEvent)) {
+        const el = event.target;
+        const src = el.src || el.href || '';
+        if (src && !src.includes('/api/logs/')) {
+          logError(new Error(`Resource load failed: <${(el.tagName || 'el').toLowerCase()}> ${src}`), {
+            source: 'resource.error',
+            tag: el.tagName,
+            url: src,
+          });
+        }
+        return;
+      }
+      logError(event.error || new Error(event.message || 'Script Error'), {
+        source: 'window.onerror',
+        filename: event.filename,
+        lineno: event.lineno,
+        colno: event.colno,
+      });
+    },
+    true
+  );
 
   // Capture unhandled promise rejections
   window.addEventListener('unhandledrejection', (event) => {
@@ -29,6 +45,33 @@ export function initClientLogger() {
       reason: typeof reason === 'object' ? JSON.stringify(reason) : String(reason),
     });
   });
+
+  // Hook console.error so unexpected React/library console errors are reported too
+  const origConsoleError = console.error.bind(console);
+  let inHook = false;
+  console.error = (...args) => {
+    origConsoleError(...args);
+    if (inHook) return;
+    const first = typeof args[0] === 'string' ? args[0] : '';
+    if (first.startsWith('🔴 [Client Error]')) return;
+    inHook = true;
+    try {
+      const errObj = args.find((a) => a instanceof Error);
+      const msg = args
+        .map((a) => {
+          if (a instanceof Error) return a.message;
+          if (typeof a === 'string') return a;
+          try { return JSON.stringify(a); } catch { return String(a); }
+        })
+        .join(' ')
+        .slice(0, 500);
+      if (msg && !msg.includes('ResizeObserver loop')) {
+        logError(errObj || new Error(msg), { source: 'console.error' });
+      }
+    } finally {
+      inHook = false;
+    }
+  };
 
   isInitialized = true;
   console.log('✅ [Karovita Logger] Local client error logging initialized successfully');
