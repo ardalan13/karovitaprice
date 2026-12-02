@@ -1,7 +1,7 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { db, User } from './db';
-import { triggerProvisionForUser } from './odooProvisioner';
+import { triggerProvisionForUser, getTenantInitialCredentials } from './odooProvisioner';
 import {
   otpRequestLimiter,
   otpVerifyLimiter,
@@ -441,6 +441,12 @@ router.get('/erp/status', authMiddleware, (req: Request, res: Response) => {
     erp_admin_login: company?.erp_admin_login || user.email || `${user.mobile}@karovita.ir`,
     erp_provision_error: company?.erp_provision_error || null,
   });
+});
+
+router.get('/erp/credentials', authMiddleware, async (req: Request, res: Response) => {
+  const user = (req as any).user as User;
+  const creds = await getTenantInitialCredentials(user.id);
+  return res.json(creds);
 });
 
 router.post('/erp/retry-provision', authMiddleware, (req: Request, res: Response) => {

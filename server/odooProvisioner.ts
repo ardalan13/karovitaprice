@@ -1,6 +1,7 @@
 import fs from 'fs';
 import crypto from 'crypto';
 import { db } from './db';
+import { encryptSecret, decryptSecret } from './secrets';
 
 const ODOO_URL = (process.env.ODOO_URL || 'http://127.0.0.1:8069').replace(/\/+$/, '');
 const ODOO_BASE_DOMAIN = process.env.ODOO_BASE_DOMAIN || 'erp.karovita.ir';
@@ -64,16 +65,14 @@ function getMasterPassword(): string {
   return '';
 }
 
-async function listOdooDatabases(): Promise<string[]> {
-  const resp = await fetch(`${ODOO_URL}/jsonrpc`, {
+async function tenantDbExists(dbName: string): Promise<boolean> {
+  const resp = await fetch(`${ODOO_URL}/web/database/list`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      jsonrpc: '2.0',
-      method: 'call',
-      params: { service: 'db', method: 'list', args: [] },
-      id: 1,
-    }),
+    headers: {
+      'Content-Type': 'application/json',
+      Host: `${dbName}.${ODOO_BASE_DOMAIN}`,
+    },
+    body: JSON.stringify({ jsonrpc: '2.0', method: 'call', params: {}, id: 1 }),
   });
   if (!resp.ok) {
     throw new Error(`Odoo db.list failed (${resp.status})`);
@@ -82,7 +81,7 @@ async function listOdooDatabases(): Promise<string[]> {
   if (data.error) {
     throw new Error(data.error?.data?.message || data.error?.message || 'Odoo db.list error');
   }
-  return Array.isArray(data.result) ? data.result : [];
+  return Array.isArray(data.result) && data.result.includes(dbName);
 }
 
 async function createOdooDatabase(params: {
@@ -191,10 +190,10 @@ export async function provisionOdooTenant(userId: number, moduleIds: string[]): 
       throw new Error('ODOO_MASTER_PASSWORD not configured on host');
     }
 
-    const existingDbs = await listOdooDatabases();
-    let adminPassword = '';
+    const exists = await tenantDbExists(dbName);
+    let adminPassword = company.erp_admin_password_enc ? decryptSecret(company.erp_admin_password_enc) || '' : '';
 
-    if (!existingDbs.includes(dbName)) {
+    if (!exists) {
       adminPassword = `Kv@${crypto.randomBytes(6).toString('hex')}!`;
       await createOdooDatabase({
         masterPwd,
@@ -203,6 +202,8 @@ export async function provisionOdooTenant(userId: number, moduleIds: string[]): 
         adminPassword,
         phone: user.mobile,
       });
+      company.erp_admin_password_enc = encryptSecret(adminPassword);
+      db.save();
     }
 
     const odooModules = mapModulesToOdoo(moduleIds).filter(m => m !== 'base' && m !== 'web');
@@ -244,4 +245,12 @@ export function triggerProvisionForUser(userId: number, moduleIds: string[]): vo
       console.error('[OdooProvisioner] Unhandled background error:', err);
     });
   });
+}
+
+export async function getTenantInitialCredentials(userId: number): Promise<{ login: string; password: string | null }> {
+  const user = db.getUserById(userId);
+  const company = db.getCompanyByUserId(userId);
+  const login = company?.erp_admin_login || user?.email || (user ? `${user.mobile}@karovita.ir` : '');
+  const password = company?.erp_admin_password_enc ? decryptSecret(company.erp_admin_password_enc) : null;
+  return { login, password };
 }

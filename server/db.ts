@@ -43,6 +43,7 @@ export interface Company {
   erp_url?: string;
   erp_db?: string;
   erp_admin_login?: string;
+  erp_admin_password_enc?: string;
   erp_provision_error?: string;
   status?: string;
   is_active?: boolean;
@@ -1289,8 +1290,7 @@ class Database {
         if (extraFields.erp_url !== undefined) company.erp_url = extraFields.erp_url;
         if (extraFields.erp_db !== undefined) company.erp_db = extraFields.erp_db;
         if (extraFields.erp_admin_login !== undefined) company.erp_admin_login = extraFields.erp_admin_login;
-        if (extraFields.erp_provision_error !== undefined) company.erp_provision_error = extraFields.erp_provision_error;
-      }
+        if (extraFields.erp_provision_error !== undefined) company.erp_provision_error = extraFields.erp_provision_error;      }
       company.updated_at = new Date().toISOString();
     } else {
       company = {
