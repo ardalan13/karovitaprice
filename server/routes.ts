@@ -2,6 +2,12 @@ import { Router, Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { db, User } from './db';
 import {
+  triggerProvisionForUser,
+  getTenantInitialCredentials,
+  updateOdooUserCredentials,
+  createOdooSessionForUser,
+} from './odooProvisioner';
+import {
   otpRequestLimiter,
   otpVerifyLimiter,
   ticketSubmissionLimiter,
@@ -36,7 +42,8 @@ import {
   initiateZibalPayment,
   verifyZibalPayment,
   inquiryZibalTransaction,
-  getZibalConfig
+  getZibalConfig,
+  processZibalPartnerCommission
 } from './zibalService';
 import {
   generateOfficialTaxInvoiceHtml,
@@ -47,6 +54,24 @@ import {
 } from './taxInvoiceService';
 import { getHealthStatus } from './healthCheck';
 import { cacheGet, invalidateCache } from './cacheMiddleware';
+import {
+  getPartnerSettings,
+  getPartnerByUserId,
+  getPartnerById,
+  ensurePartnerForUser,
+  updatePartner,
+  listPartners,
+  registerReferral,
+  getPartnerReferredUsers,
+  getCommissionsByPartner,
+  updateCommissionStatus,
+  createPayout,
+  getPayoutsByPartner,
+  listPayouts,
+  getPartnerSummary,
+  getPendingPartners,
+  isPartnerActive,
+} from './partnerService';
 
 const JWT_SECRET = process.env.APP_KEY || 'secret_key_owj_abri_123';
 const router = Router();
@@ -299,6 +324,7 @@ router.post('/auth/otp/verify', otpVerifyLimiter, (req: Request, res: Response) 
 
   const token = jwt.sign({ sub: user.id }, JWT_SECRET, { expiresIn: '30d' });
   const hasSub = db.subscriptions.some(s => s.user_id === user!.id && s.status === 'active' && (!s.expires_at || new Date(s.expires_at) > new Date()));
+  const hasSubdomain = Boolean(db.getCompanyByUserId(user.id)?.subdomain);
 
   const cookieExpireDays = 30;
   const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
@@ -324,9 +350,11 @@ router.post('/auth/otp/verify', otpVerifyLimiter, (req: Request, res: Response) 
     token: token,
     token_type: 'Bearer',
     expires_in: 3600 * 24 * cookieExpireDays,
+    has_subdomain: hasSubdomain,
     user: {
       ...user,
       has_subscription: hasSub,
+      has_subdomain: hasSubdomain,
     },
   });
 });
@@ -342,6 +370,183 @@ router.post('/auth/logout', (_req: Request, res: Response) => {
 // -------------------------------------------------------------
 // Onboarding & Profile Routes
 // -------------------------------------------------------------
+const RESERVED_SUBDOMAINS = new Set([
+  'www', 'app', 'erp', 'api', 'admin', 'mail', 'crm', 'root', 'karovita',
+  'odoo', 'postgres', 'support', 'billing', 'test', 'demo', 'static',
+  'assets', 'cdn', 'file', 'files', 'ns1', 'ns2', 'smtp', 'imap', 'ftp',
+]);
+
+function validateSubdomainInput(raw: string): { valid: boolean; clean: string; message?: string } {
+  const clean = String(raw || '').trim().toLowerCase();
+  if (clean.length < 3 || clean.length > 32) {
+    return { valid: false, clean, message: 'نام دامنه باید بین ۳ تا ۳۲ کاراکتر باشد.' };
+  }
+  if (!/^[a-z0-9][a-z0-9-]{1,30}[a-z0-9]$/.test(clean) || clean.includes('--')) {
+    return { valid: false, clean, message: 'فقط حروف انگلیسی کوچک، اعداد و خط تیره (-) مجاز است و نباید با خط تیره شروع یا تمام شود.' };
+  }
+  if (RESERVED_SUBDOMAINS.has(clean)) {
+    return { valid: false, clean, message: 'این نام دامنه رزرو شده است. لطفاً نام دیگری انتخاب کنید.' };
+  }
+  return { valid: true, clean };
+}
+
+router.get('/internal/caddy-check', (req: Request, res: Response) => {
+  const domain = String(req.query.domain || '').trim().toLowerCase();
+  const match = domain.match(/^([a-z0-9-]+)\.erp\.karovita\.ir$/);
+  if (!match) {
+    return res.status(404).send('not allowed');
+  }
+  const sub = match[1];
+  if (sub === 'karovita' || db.getCompanyBySubdomain(sub)) {
+    return res.status(200).send('ok');
+  }
+  return res.status(404).send('unknown tenant');
+});
+
+router.get('/onboarding/domain/check', authMiddleware, (req: Request, res: Response) => {
+  const user = (req as any).user as User;
+  const check = validateSubdomainInput(String(req.query.subdomain || ''));
+  if (!check.valid) {
+    return res.json({ available: false, subdomain: check.clean, message: check.message });
+  }
+  const available = db.isSubdomainAvailable(check.clean, user.id);
+  return res.json({
+    available,
+    subdomain: check.clean,
+    full_domain: `${check.clean}.erp.karovita.ir`,
+    message: available ? 'این دامنه آزاد است و قابل ثبت می‌باشد.' : 'این دامنه قبلاً ثبت شده است. لطفاً نام دیگری انتخاب کنید.',
+  });
+});
+
+router.post('/onboarding/domain', authMiddleware, (req: Request, res: Response) => {
+  const user = (req as any).user as User;
+  const check = validateSubdomainInput(String(req.body.subdomain || ''));
+  if (!check.valid) {
+    return res.status(422).json({ message: check.message });
+  }
+  if (!db.isSubdomainAvailable(check.clean, user.id)) {
+    return res.status(409).json({ message: 'این دامنه قبلاً ثبت شده است. لطفاً نام دیگری انتخاب کنید.' });
+  }
+
+  const existingCompany = db.getCompanyByUserId(user.id);
+  const erpUrl = `https://${check.clean}.erp.karovita.ir`;
+  if (existingCompany) {
+    existingCompany.subdomain = check.clean;
+    existingCompany.erp_url = erpUrl;
+    existingCompany.erp_db = check.clean;
+    existingCompany.updated_at = new Date().toISOString();
+    db.save();
+  } else {
+    db.upsertCompany(user.id, '', '', 1, {
+      subdomain: check.clean,
+      erp_url: erpUrl,
+      erp_db: check.clean,
+      erp_status: 'pending',
+    });
+  }
+
+  return res.json({
+    message: 'دامنه اختصاصی با موفقیت ثبت شد.',
+    subdomain: check.clean,
+    full_domain: `${check.clean}.erp.karovita.ir`,
+    erp_url: erpUrl,
+  });
+});
+
+router.get('/erp/status', authMiddleware, (req: Request, res: Response) => {
+  const user = (req as any).user as User;
+  const company = db.getCompanyByUserId(user.id);
+  const subdomain = company?.subdomain || null;
+  return res.json({
+    subdomain,
+    erp_status: company?.erp_status || 'pending',
+    erp_url: company?.erp_url || (subdomain ? `https://${subdomain}.erp.karovita.ir` : 'https://erp.karovita.ir'),
+    erp_db: company?.erp_db || subdomain,
+    erp_admin_login: company?.erp_admin_login || user.email || `${user.mobile}@karovita.ir`,
+    erp_provision_error: company?.erp_provision_error || null,
+  });
+});
+
+router.get('/erp/credentials', authMiddleware, async (req: Request, res: Response) => {
+  const user = (req as any).user as User;
+  const creds = await getTenantInitialCredentials(user.id);
+  return res.json(creds);
+});
+
+// ثبت ایمیل و رمز ورود پنل ERP اختصاصی کاربر (ایمیل = نام کاربری ورود)
+router.post('/erp/credentials', authMiddleware, async (req: Request, res: Response) => {
+  const user = (req as any).user as User;
+  const email = String(req.body.email || '').trim().toLowerCase();
+  const password = String(req.body.password || '');
+  const confirm = String(req.body.confirm_password ?? req.body.confirmPassword ?? password);
+
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(422).json({ message: 'ایمیل معتبر برای ورود به پنل ERP الزامی است.' });
+  }
+  if (password.length < 8) {
+    return res.status(422).json({ message: 'رمز عبور پنل ERP باید حداقل ۸ کاراکتر باشد.' });
+  }
+  if (password !== confirm) {
+    return res.status(422).json({ message: 'تکرار رمز عبور مطابقت ندارد.' });
+  }
+
+  try {
+    const result = await updateOdooUserCredentials(user.id, email, password);
+    return res.json({
+      message: 'ایمیل و رمز ورود پنل ERP ثبت شد.',
+      login: email,
+      synced_to_odoo: result.syncedToOdoo,
+    });
+  } catch (err: any) {
+    return res.status(422).json({ message: err?.message || 'ثبت اطلاعات ورود پنل ERP ناموفق بود.' });
+  }
+});
+
+// ورود بدون رمز (SSO) به پنل ERP اختصاصی کاربر با دامنه شخصی خودش
+router.get('/erp/sso-login', authMiddleware, async (req: Request, res: Response) => {
+  const user = (req as any).user as User;
+  try {
+    const result = await createOdooSessionForUser(user.id);
+    if (result.needsCredentials) {
+      return res.status(409).json({
+        code: 'NEEDS_CREDENTIALS',
+        message: 'برای ورود به پنل ERP، ابتدا ایمیل و رمز عبور پنل خود را ثبت کنید.',
+        erp_url: result.erpUrl,
+      });
+    }
+    const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
+    res.cookie('session_id', result.sessionId, {
+      domain: process.env.ERP_COOKIE_DOMAIN || '.karovita.ir',
+      path: '/',
+      maxAge: 1000 * 60 * 60 * 24 * 7,
+      httpOnly: true,
+      secure: isHttps,
+      sameSite: 'lax',
+    });
+    return res.json({ url: result.erpUrl });
+  } catch (err: any) {
+    return res.status(502).json({
+      message: err?.message || 'ورود خودکار به پنل ERP ناموفق بود. لطفاً چند لحظه بعد دوباره تلاش کنید.',
+    });
+  }
+});
+
+router.post('/erp/retry-provision', authMiddleware, (req: Request, res: Response) => {
+  const user = (req as any).user as User;
+  const company = db.getCompanyByUserId(user.id);
+  if (!company?.subdomain) {
+    return res.status(422).json({ message: 'ابتدا دامنه اختصاصی خود را انتخاب کنید.' });
+  }
+  const activeSub = db.subscriptions.find(
+    s => s.user_id === user.id && s.status === 'active' && (!s.expires_at || new Date(s.expires_at) > new Date())
+  );
+  if (!activeSub) {
+    return res.status(403).json({ message: 'برای راه‌اندازی ERP ابتدا اشتراک یا دوره آزمایشی فعال کنید.' });
+  }
+  triggerProvisionForUser(user.id, activeSub.module_ids || []);
+  return res.json({ message: 'راه‌اندازی مجدد پنل ERP در صف اجرا قرار گرفت.', erp_status: 'provisioning' });
+});
+
 router.get('/onboarding', authMiddleware, (req: Request, res: Response) => {
   const user = (req as any).user as User;
   const company = db.getCompanyByUserId(user.id) || null;
@@ -353,6 +558,8 @@ router.get('/onboarding', authMiddleware, (req: Request, res: Response) => {
       has_subscription: hasSub,
     },
     company,
+    has_subdomain: Boolean(company?.subdomain),
+    has_erp_password: Boolean(company?.erp_admin_password_enc),
     next_step: user.onboarding_step,
     has_subscription: hasSub,
     trial_subscription: trialSub,
@@ -360,26 +567,41 @@ router.get('/onboarding', authMiddleware, (req: Request, res: Response) => {
   });
 });
 
-router.post('/onboarding/user', authMiddleware, (req: Request, res: Response) => {
+router.post('/onboarding/user', authMiddleware, async (req: Request, res: Response) => {
   const user = (req as any).user as User;
   const first_name = String(req.body.first_name || '').trim();
   const last_name = String(req.body.last_name || '').trim();
-  const email = String(req.body.email || '').trim();
+  const email = String(req.body.email || '').trim().toLowerCase();
+  const password = String(req.body.password || '');
 
   if (first_name.length < 2 || last_name.length < 2) {
     return res.status(422).json({ message: 'نام و نام خانوادگی را کامل وارد کنید.' });
   }
 
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    return res.status(422).json({ message: 'ایمیل معتبر نیست.' });
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(422).json({ message: 'وارد کردن ایمیل معتبر الزامی است.' });
+  }
+
+  const company = db.getCompanyByUserId(user.id);
+  const hasExistingPassword = Boolean(company?.erp_admin_password_enc);
+
+  if (password && password.length < 8) {
+    return res.status(422).json({ message: 'رمز عبور پنل ERP باید حداقل ۸ کاراکتر باشد.' });
+  }
+  if (!password && !hasExistingPassword) {
+    return res.status(422).json({ message: 'ثبت رمز عبور پنل ERP الزامی است.' });
   }
 
   user.first_name = first_name;
   user.last_name = last_name;
-  user.email = email || null;
+  user.email = email;
   user.onboarding_step = Math.max(user.onboarding_step, 2);
   user.updated_at = new Date().toISOString();
   db.save();
+
+  if (password) {
+    await updateOdooUserCredentials(user.id, email, password);
+  }
 
   return res.json({
     message: 'اطلاعات کاربری ذخیره شد.',
@@ -630,6 +852,11 @@ router.post('/trial', authMiddleware, (req: Request, res: Response) => {
     db.save();
   }
 
+  const trialCompany = db.getCompanyByUserId(user.id);
+  if (trialCompany?.subdomain) {
+    triggerProvisionForUser(user.id, selectedModuleIds);
+  }
+
   return res.status(201).json({ message: 'دوره آزمایشی ۵ روزه کارویتا برای شما فعال شد.' });
 });
 
@@ -750,6 +977,10 @@ router.post('/orders', authMiddleware, orderCreationLimiter, async (req: Request
     if (!user.onboarding_completed_at) {
       user.onboarding_completed_at = new Date().toISOString();
       user.onboarding_step = 3;
+    }
+    const freeTenantCompany = db.getCompanyByUserId(user.id);
+    if (freeTenantCompany?.subdomain) {
+      triggerProvisionForUser(user.id, order.module_ids || []);
     }
     // Send automated Proforma/Invoice SMS notification
     const clientOrigin = `${req.protocol}://${req.get('host') || 'localhost:3000'}`;
@@ -893,6 +1124,15 @@ const handleCallback = async (req: Request, res: Response) => {
 
       db.save();
 
+// Calculate & record affiliate/partner commission on successful Zibal payment
+      processZibalPartnerCommission(order, tx, req);
+
+      // Provision tenant Odoo instance after successful payment
+      const paidTenantCompany = db.getCompanyByUserId(tx.user_id);
+      if (paidTenantCompany?.subdomain) {
+        triggerProvisionForUser(tx.user_id, order.module_ids || []);
+      }
+
       // Log financial audit event
       logFinancialEvent(req, {
         actionType: 'ZIBAL_ONLINE_PAYMENT_VERIFIED',
@@ -999,8 +1239,8 @@ router.get('/dashboard', authMiddleware, (req: Request, res: Response) => {
         price: pkg?.price || order?.amount || 0,
         usage_percent: s.usage_limit ? Math.round((s.usage_used / s.usage_limit) * 100) : 0,
         server_instance: {
-          subdomain: `${safeCompanySlug}-${user.id}.karovita.ir`,
-          portal_url: `/workspace/${s.id}`,
+          subdomain: company?.subdomain ? `${company.subdomain}.erp.karovita.ir` : `${safeCompanySlug}-${user.id}.karovita.ir`,
+          portal_url: company?.subdomain ? `https://${company.subdomain}.erp.karovita.ir` : `/workspace/${s.id}`,
           status: isSubActive ? 'online' : 'paused',
           ssl: true,
           database: 'PostgreSQL 16 Enterprise (اختصاصی)',
@@ -1032,6 +1272,9 @@ router.get('/dashboard', authMiddleware, (req: Request, res: Response) => {
       };
     });
 
+  const partnerRecord = getPartnerByUserId(user.id);
+  const isApprovedPartner = isPartnerActive(partnerRecord);
+
   return res.json({
     user: {
       id: user.id,
@@ -1046,6 +1289,10 @@ router.get('/dashboard', authMiddleware, (req: Request, res: Response) => {
       company_name: company?.name || null,
       industry: company?.industry || null,
       employee_count: company?.employee_count || null,
+      is_partner: isApprovedPartner,
+      partner_status: partnerRecord?.status || null,
+      partner_tag: isApprovedPartner ? 'نماینده رسمی' : null,
+      partner_referral_code: isApprovedPartner ? partnerRecord?.referral_code || null : null,
     },
     subscriptions: userSubs,
     transactions: userTxs,
@@ -4954,6 +5201,399 @@ router.get('/admin/gateways/health', authMiddleware, adminMiddleware, async (_re
       enabled: zibalConfig.enabled,
       provider: 'Zibal (Shaparak Gateway)',
     }
+  });
+});
+
+// ============================================================================
+// AFFILIATE / PARTNERS MODULE (ماژول نمایندگی و همکاری در فروش)
+// ============================================================================
+
+// 1. Partner (User): Get my partner profile & summary
+router.get('/partner/me', authMiddleware, (req: Request, res: Response) => {
+  const user = (req as any).user as User;
+  const settings = getPartnerSettings();
+  const partner = getPartnerByUserId(user.id);
+
+  if (!partner) {
+    return res.json({
+      registered: false,
+      is_approved_partner: false,
+      partner_tag: null,
+      settings,
+      referred_by: user.referredBy ?? null,
+      partner: null,
+      summary: null,
+    });
+  }
+
+  const summary = getPartnerSummary(partner.id);
+  const approved = isPartnerActive(partner);
+  return res.json({
+    registered: true,
+    is_approved_partner: approved,
+    partner_tag: approved ? 'نماینده رسمی' : null,
+    settings,
+    referred_by: user.referredBy ?? null,
+    partner,
+    summary,
+  });
+});
+
+// 2. Partner (User): Activate / register as partner (generates unique referral code)
+router.post('/partner/register', authMiddleware, (req: Request, res: Response) => {
+  const user = (req as any).user as User;
+  const settings = getPartnerSettings();
+  if (!settings.enabled) {
+    return res.status(403).json({ message: 'سیستم نمایندگی در حال حاضر غیرفعال است.' });
+  }
+
+  const result = ensurePartnerForUser(user.id);
+  if (!result.success || !result.data) {
+    return res.status(400).json({ message: result.message });
+  }
+
+  return res.status(200).json({
+    message: result.message,
+    partner: result.data,
+    summary: getPartnerSummary(result.data.id),
+  });
+});
+
+// 3. Partner (User): Update own bank / payout info
+router.put('/partner/bank-info', authMiddleware, (req: Request, res: Response) => {
+  const user = (req as any).user as User;
+  const partner = getPartnerByUserId(user.id);
+  if (!partner) {
+    return res.status(404).json({ message: 'حساب نمایندگی برای شما ثبت نشده است.' });
+  }
+
+  const { bank_card_number, iban, account_holder } = req.body || {};
+  const result = updatePartner(partner.id, {
+    bank_card_number: bank_card_number !== undefined ? String(bank_card_number).trim() : undefined,
+    iban: iban !== undefined ? String(iban).trim() : undefined,
+    account_holder: account_holder !== undefined ? String(account_holder).trim() : undefined,
+  });
+
+  if (!result.success) {
+    return res.status(400).json({ message: result.message });
+  }
+
+  return res.json({ message: result.message, partner: result.data });
+});
+
+// 4. User: Apply a referral code (register as referred user)
+router.post('/partner/apply-referral', authMiddleware, (req: Request, res: Response) => {
+  const user = (req as any).user as User;
+  const referralCode = String(req.body?.referral_code || req.body?.code || '').trim();
+  if (!referralCode) {
+    return res.status(400).json({ message: 'کد معرف الزامی است.' });
+  }
+
+  const result = registerReferral(user.id, referralCode);
+  if (!result.success) {
+    return res.status(400).json({ message: result.message });
+  }
+
+  return res.json({
+    message: result.message,
+    referred_by: result.data?.user_id ?? null,
+    referral_code: result.data?.referral_code ?? null,
+  });
+});
+
+// 5. Partner (User): List referred users
+router.get('/partner/referrals', authMiddleware, (req: Request, res: Response) => {
+  const user = (req as any).user as User;
+  const partner = getPartnerByUserId(user.id);
+  if (!partner) {
+    return res.status(404).json({ message: 'حساب نمایندگی برای شما ثبت نشده است.' });
+  }
+
+  const referredUsers = getPartnerReferredUsers(user.id).map(u => {
+    const paidOrdersCount = db.orders.filter(o => o.user_id === u.id && o.status === 'paid').length;
+    const maskedMobile = u.mobile
+      ? `${u.mobile.slice(0, 4)}***${u.mobile.slice(-4)}`
+      : null;
+    return {
+      id: u.id,
+      first_name: u.first_name,
+      last_name: u.last_name,
+      mobile_masked: maskedMobile,
+      paid_orders_count: paidOrdersCount,
+      created_at: u.created_at,
+    };
+  });
+
+  return res.json({
+    count: referredUsers.length,
+    referrals: referredUsers,
+  });
+});
+
+// 6. Partner (User): List my commissions
+router.get('/partner/commissions', authMiddleware, (req: Request, res: Response) => {
+  const user = (req as any).user as User;
+  const partner = getPartnerByUserId(user.id);
+  if (!partner) {
+    return res.status(404).json({ message: 'حساب نمایندگی برای شما ثبت نشده است.' });
+  }
+
+  const statusFilter = typeof req.query.status === 'string' ? req.query.status : '';
+  let commissions = getCommissionsByPartner(partner.id);
+  if (statusFilter) {
+    commissions = commissions.filter(c => c.status === statusFilter);
+  }
+
+  return res.json({
+    count: commissions.length,
+    commissions,
+  });
+});
+
+// 7. Partner (User): List my payouts
+router.get('/partner/payouts', authMiddleware, (req: Request, res: Response) => {
+  const user = (req as any).user as User;
+  const partner = getPartnerByUserId(user.id);
+  if (!partner) {
+    return res.status(404).json({ message: 'حساب نمایندگی برای شما ثبت نشده است.' });
+  }
+
+  const payouts = getPayoutsByPartner(partner.id);
+  return res.json({
+    count: payouts.length,
+    payouts,
+  });
+});
+
+// 8. Admin: Get global partner settings
+router.get('/admin/partners/settings', authMiddleware, adminMiddleware, (_req: Request, res: Response) => {
+  return res.json({
+    settings: getPartnerSettings(),
+  });
+});
+
+// 9. Admin: Update global partner settings
+router.put('/admin/partners/settings', authMiddleware, adminMiddleware, (req: Request, res: Response) => {
+  const body = req.body || {};
+  const current = getPartnerSettings();
+
+  const nextRate = body.default_commission_rate !== undefined
+    ? Math.min(Math.max(Number(body.default_commission_rate) || 0, 0), 100)
+    : current.default_commission_rate;
+  const nextMinPayout = body.min_payout_amount !== undefined
+    ? Math.max(0, Math.round(Number(body.min_payout_amount) || 0))
+    : current.min_payout_amount;
+
+  db.partnerSettings = {
+    enabled: body.enabled !== undefined ? Boolean(body.enabled) : current.enabled,
+    default_commission_rate: nextRate,
+    min_payout_amount: nextMinPayout,
+    commission_on_renewals: body.commission_on_renewals !== undefined
+      ? Boolean(body.commission_on_renewals)
+      : current.commission_on_renewals,
+    auto_approve_commissions: body.auto_approve_commissions !== undefined
+      ? Boolean(body.auto_approve_commissions)
+      : current.auto_approve_commissions,
+  };
+  db.saveToFile();
+
+  try {
+    logConfigChange(req, {
+      actionDescription: 'به‌روزرسانی تنظیمات سراسری ماژول نمایندگی',
+      resourceType: 'PARTNER_SETTINGS',
+      details: db.partnerSettings,
+    });
+  } catch {
+    // ignore audit log errors
+  }
+
+  return res.json({
+    message: 'تنظیمات نمایندگی با موفقیت ذخیره شد.',
+    settings: db.partnerSettings,
+  });
+});
+
+// 10. Admin: Pending partner applications count & list (for sidebar badge & alert)
+router.get('/admin/partners/pending-count', authMiddleware, adminMiddleware, (_req: Request, res: Response) => {
+  const pending = getPendingPartners();
+  return res.json({
+    count: pending.length,
+    pending,
+  });
+});
+
+// 11. Admin: List all payouts
+router.get('/admin/partners/payouts', authMiddleware, adminMiddleware, (_req: Request, res: Response) => {
+  const payouts = listPayouts().map(p => {
+    const partner = getPartnerById(p.partner_id);
+    const partnerUser = db.getUserById(p.partner_user_id);
+    return {
+      ...p,
+      referral_code: partner?.referral_code || null,
+      partner_name: partnerUser
+        ? [partnerUser.first_name, partnerUser.last_name].filter(Boolean).join(' ') || partnerUser.mobile
+        : null,
+      partner_mobile: partnerUser?.mobile || null,
+    };
+  });
+
+  return res.json({
+    count: payouts.length,
+    payouts,
+  });
+});
+
+// 11. Admin: Update a specific commission status
+router.patch('/admin/partners/commissions/:commissionId', authMiddleware, adminMiddleware, (req: Request, res: Response) => {
+  const commissionId = Number(req.params.commissionId);
+  const status = req.body?.status;
+  if (!commissionId || !status) {
+    return res.status(400).json({ message: 'شناسه پورسانت و وضعیت جدید الزامی است.' });
+  }
+
+  const result = updateCommissionStatus(commissionId, status);
+  if (!result.success) {
+    return res.status(400).json({ message: result.message });
+  }
+
+  return res.json({ message: result.message, commission: result.data });
+});
+
+// 12. Admin: List all partners with summaries
+router.get('/admin/partners', authMiddleware, adminMiddleware, (req: Request, res: Response) => {
+  const statusFilter = typeof req.query.status === 'string' ? req.query.status as any : undefined;
+  const partners = listPartners(statusFilter ? { status: statusFilter } : undefined);
+  const summaries = partners
+    .map(p => getPartnerSummary(p.id))
+    .filter(Boolean);
+
+  return res.json({
+    count: summaries.length,
+    settings: getPartnerSettings(),
+    partners: summaries,
+  });
+});
+
+// 13. Admin: Manually register/activate a user as partner
+router.post('/admin/partners', authMiddleware, adminMiddleware, (req: Request, res: Response) => {
+  const userId = Number(req.body?.user_id);
+  if (!userId) {
+    return res.status(400).json({ message: 'شناسه کاربر (user_id) الزامی است.' });
+  }
+
+  const customRate = req.body?.custom_commission_rate !== undefined
+    ? (req.body.custom_commission_rate === null ? null : Number(req.body.custom_commission_rate))
+    : undefined;
+
+  const result = ensurePartnerForUser(userId, {
+    custom_commission_rate: customRate,
+    initialStatus: 'active',
+    adminUserId: (req as any).user?.id ?? null,
+  });
+  if (!result.success || !result.data) {
+    return res.status(400).json({ message: result.message });
+  }
+
+  return res.status(201).json({
+    message: result.message,
+    partner: result.data,
+    summary: getPartnerSummary(result.data.id),
+  });
+});
+
+// 14. Admin: Get single partner details (summary, referrals, commissions, payouts)
+router.get('/admin/partners/:id', authMiddleware, adminMiddleware, (req: Request, res: Response) => {
+  const partnerId = Number(req.params.id);
+  const summary = getPartnerSummary(partnerId);
+  if (!summary) {
+    return res.status(404).json({ message: 'نماینده یافت نشد.' });
+  }
+
+  const referrals = getPartnerReferredUsers(summary.partner.user_id).map(u => ({
+    id: u.id,
+    first_name: u.first_name,
+    last_name: u.last_name,
+    mobile: u.mobile,
+    created_at: u.created_at,
+  }));
+
+  return res.json({
+    ...summary,
+    referrals,
+    commissions: getCommissionsByPartner(partnerId),
+    payouts: getPayoutsByPartner(partnerId),
+  });
+});
+
+// 15. Admin: Update partner status, custom commission rate, bank info, notes
+const handleAdminUpdatePartner = (req: Request, res: Response) => {
+  const partnerId = Number(req.params.id);
+  const body = req.body || {};
+
+  const result = updatePartner(partnerId, {
+    status: body.status,
+    custom_commission_rate: body.custom_commission_rate !== undefined
+      ? (body.custom_commission_rate === null || body.custom_commission_rate === ''
+        ? null
+        : Number(body.custom_commission_rate))
+      : undefined,
+    bank_card_number: body.bank_card_number,
+    iban: body.iban,
+    account_holder: body.account_holder,
+    notes: body.notes,
+    rejection_reason: body.rejection_reason,
+    reviewed_by: (req as any).user?.id ?? null,
+  });
+
+  if (!result.success) {
+    return res.status(400).json({ message: result.message });
+  }
+
+  try {
+    logConfigChange(req, {
+      actionDescription: `به‌روزرسانی اطلاعات/درصد نماینده #${partnerId}`,
+      resourceType: 'PARTNER',
+      resourceId: partnerId,
+      details: body,
+    });
+  } catch {
+    // ignore audit log errors
+  }
+
+  return res.json({
+    message: result.message,
+    partner: result.data,
+    summary: getPartnerSummary(partnerId),
+  });
+};
+router.patch('/admin/partners/:id', authMiddleware, adminMiddleware, handleAdminUpdatePartner);
+router.put('/admin/partners/:id', authMiddleware, adminMiddleware, handleAdminUpdatePartner);
+
+// 16. Admin: Create / record payout for a partner
+router.post('/admin/partners/:id/payouts', authMiddleware, adminMiddleware, (req: Request, res: Response) => {
+  const partnerId = Number(req.params.id);
+  const adminUser = (req as any).user as User;
+  const body = req.body || {};
+
+  const result = createPayout(partnerId, {
+    amount: body.amount !== undefined ? Number(body.amount) : undefined,
+    commission_ids: Array.isArray(body.commission_ids) ? body.commission_ids.map(Number) : undefined,
+    tracking_code: body.tracking_code ?? null,
+    payment_method: body.payment_method ?? null,
+    notes: body.notes ?? null,
+    status: body.status || 'paid',
+    created_by: adminUser?.id ?? null,
+    req,
+  });
+
+  if (!result.success) {
+    return res.status(400).json({ message: result.message });
+  }
+
+  return res.status(201).json({
+    message: result.message,
+    payout: result.data,
+    summary: getPartnerSummary(partnerId),
   });
 });
 

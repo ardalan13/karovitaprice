@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useRef, Component } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Routes, Route, Navigate, useNavigate, useParams, useSearchParams, useLocation, Link } from 'react-router-dom';
-import { LayoutDashboard, Users, Package, Receipt, User, LogOut, Building2, Clock3, CreditCard, CheckCircle2, ArrowLeft, ArrowRight, Menu, X, Settings, Edit3, Save, ShieldCheck, Lock, Phone, RotateCw, AlertCircle, AlertTriangle, Headphones, Plus, Eye, LogIn, ExternalLink, FileText, BellRing, Bug, MessageSquare, Sparkles, ShoppingCart } from 'lucide-react';
+import { LayoutDashboard, Users, Package, Receipt, User, LogOut, Building2, Clock3, CreditCard, CheckCircle2, ArrowLeft, ArrowRight, Menu, X, Settings, Edit3, Save, ShieldCheck, Lock, Phone, RotateCw, AlertCircle, AlertTriangle, Headphones, Plus, Eye, LogIn, ExternalLink, FileText, BellRing, Bug, MessageSquare, Sparkles, ShoppingCart, Award } from 'lucide-react';
 import { api } from './services/api';
 import { initClientLogger, logError } from './services/logger';
 import { initPerformanceMonitoring } from './services/vitals';
@@ -29,11 +29,15 @@ import { DEFAULT_PRESETS } from './components/PricingConfigurator/configuratorDa
 import { SubscriptionRenewView } from './components/Subscription/SubscriptionRenewView';
 import { SubscriptionResourcesView } from './components/Subscription/SubscriptionResourcesView';
 import { ERPWorkspaceView } from './components/Subscription/ERPWorkspaceView';
+import { ErpCredentialsModal } from './components/Subscription/ErpCredentialsModal';
+import { launchErpSso } from './utils/erpSso';
 import { UserPaymentsView } from './components/Payments/UserPaymentsView';
 import { ERPAdminPricingManagement } from './components/Admin/ERPAdminPricingManagement';
 import { AdminUsersManagement } from './components/Admin/AdminUsersManagement';
 import { AdminOrdersManagement } from './components/Admin/AdminOrdersManagement';
 import { AdminSubscriptionsManagement } from './components/Admin/AdminSubscriptionsManagement';
+import { UserPartnerView } from './components/Partner/UserPartnerView';
+import { AdminPartnersManagement } from './components/Admin/AdminPartnersManagement';
 import { ThemeToggle } from './components/Common/ThemeToggle';
 import { SalesPerformanceChart } from './components/Dashboard/SalesPerformanceChart';
 import './styles/app.css';
@@ -75,7 +79,7 @@ function Logo() {
 function Steps({ active }) {
   return (
     <div className="steps">
-      {['ورود', 'اطلاعات کاربری', 'مشخصات شرکت', 'انتخاب اشتراک'].map((x, i) => (
+      {['دامنه', 'اطلاعات کاربری', 'مشخصات شرکت', 'انتخاب اشتراک'].map((x, i) => (
         <div className={i <= active ? 'done' : ''} key={x}>
           <i>{i + 1}</i>
           <span>{x}</span>
@@ -219,6 +223,7 @@ function Auth({ defaultIntent }) {
         return nav('/dashboard');
       }
 
+      if (!r.has_subdomain && !r.user?.has_subdomain) return nav('/onboarding/domain');
       if (Number(r.user.onboarding_step) < 2) return nav('/onboarding/user');
       if (Number(r.user.onboarding_step) < 3) return nav('/onboarding/company');
 
@@ -460,6 +465,166 @@ function Onboard({ active, children }) {
   );
 }
 
+function DomainSetup() {
+  const nav = useNavigate();
+  const [subdomain, setSubdomain] = useState(() => localStorage.getItem('draft_onboard_domain') || '');
+  const [status, setStatus] = useState({ state: 'idle', message: '' });
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    api('/onboarding')
+      .then(r => {
+        if (r?.company?.subdomain) {
+          setSubdomain(prev => prev || r.company.subdomain);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    const clean = subdomain.trim().toLowerCase();
+    if (!clean) {
+      setStatus({ state: 'idle', message: '' });
+      return;
+    }
+    if (clean.length < 3 || clean.length > 32 || !/^[a-z0-9][a-z0-9-]{1,30}[a-z0-9]$/.test(clean) || clean.includes('--')) {
+      setStatus({ state: 'invalid', message: 'دامنه باید ۳ تا ۳۲ کاراکتر و شامل حروف انگلیسی کوچک، اعداد و خط تیره (-) باشد.' });
+      return;
+    }
+    setStatus({ state: 'checking', message: 'در حال بررسی آزاد بودن دامنه…' });
+    const t = setTimeout(() => {
+      api(`/onboarding/domain/check?subdomain=${encodeURIComponent(clean)}`)
+        .then(r => {
+          setStatus({
+            state: r.available ? 'available' : 'taken',
+            message: r.message || (r.available ? 'این دامنه آزاد است.' : 'این دامنه قبلاً ثبت شده است.'),
+          });
+        })
+        .catch(() => setStatus({ state: 'idle', message: '' }));
+    }, 350);
+    return () => clearTimeout(t);
+  }, [subdomain]);
+
+  const handleInput = (raw) => {
+    const val = raw.toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 32);
+    setSubdomain(val);
+    localStorage.setItem('draft_onboard_domain', val);
+    if (error) setError('');
+  };
+
+  async function submit() {
+    const clean = subdomain.trim().toLowerCase();
+    if (!clean || clean.length < 3) {
+      return setError('نام دامنه باید حداقل ۳ کاراکتر باشد.');
+    }
+    try {
+      setLoading(true);
+      setError('');
+      await api('/onboarding/domain', {
+        method: 'POST',
+        body: JSON.stringify({ subdomain: clean }),
+      });
+      localStorage.setItem('draft_onboard_domain', clean);
+      nav('/onboarding/user');
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <Onboard active={0}>
+      <h1>انتخاب دامنه اختصاصی</h1>
+      <p>آدرس پنل ERP اختصاصی شرکت شما به این صورت ساخته می‌شود.</p>
+      <div style={{ marginTop: 18, marginBottom: 12 }}>
+        <label style={{ display: 'block', fontWeight: 700, fontSize: 14, color: '#1e293b', marginBottom: 8 }}>
+          نام دامنه دلخواه
+        </label>
+        <div
+          dir="ltr"
+          style={{
+            display: 'flex',
+            alignItems: 'stretch',
+            border: `1.5px solid ${status.state === 'available' ? '#16a34a' : (status.state === 'taken' || status.state === 'invalid') ? '#dc2626' : '#cbd5e1'}`,
+            borderRadius: 12,
+            overflow: 'hidden',
+            background: '#ffffff',
+            boxShadow: '0 1px 3px rgba(15, 23, 42, 0.05)',
+          }}
+        >
+          <input
+            type="text"
+            value={subdomain}
+            onChange={e => handleInput(e.target.value)}
+            placeholder="my-company"
+            autoFocus
+            style={{
+              flex: 1,
+              border: 'none',
+              outline: 'none',
+              padding: '13px 14px',
+              fontSize: 15,
+              fontWeight: 600,
+              color: '#0f172a',
+              background: 'transparent',
+              minWidth: 0,
+            }}
+          />
+          <span
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              padding: '0 14px',
+              background: '#f3e8ff',
+              color: '#6d28d9',
+              fontWeight: 700,
+              fontSize: 14,
+              borderLeft: '1px solid #e9d5ff',
+              whiteSpace: 'nowrap',
+              userSelect: 'none',
+            }}
+          >
+            .erp.karovita.ir
+          </span>
+        </div>
+        <div style={{ marginTop: 8, fontSize: 12.5, color: '#64748b', lineHeight: 1.6 }}>
+          دامنه باید بین ۳ تا ۳۲ کاراکتر و شامل حروف انگلیسی، اعداد و خط تیره (-) باشد.
+        </div>
+        {status.message && (
+          <div
+            style={{
+              marginTop: 8,
+              fontSize: 12.5,
+              fontWeight: 600,
+              color: status.state === 'available' ? '#15803d' : status.state === 'checking' ? '#0369a1' : '#dc2626',
+            }}
+          >
+            {status.message}
+          </div>
+        )}
+      </div>
+      {error && <div className="alert error">{error}</div>}
+      <div className="step-actions">
+        <button type="button" className="btn-secondary" onClick={() => nav('/auth')} disabled={loading}>
+          <ArrowRight size={18} />
+          <span>قبلی</span>
+        </button>
+        <button
+          type="button"
+          className="btn-primary"
+          onClick={submit}
+          disabled={loading || status.state === 'taken' || status.state === 'invalid'}
+        >
+          <span>{loading ? 'در حال ثبت…' : 'بعدی'}</span>
+          <ArrowLeft size={18} />
+        </button>
+      </div>
+    </Onboard>
+  );
+}
+
 function UserInfo() {
   const nav = useNavigate();
   const [f, setF] = useState(() => {
@@ -470,12 +635,18 @@ function UserInfo() {
       return { first_name: '', last_name: '', email: '' };
     }
   });
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [hasErpPassword, setHasErpPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     api('/onboarding')
       .then(r => {
+        if (r?.has_erp_password) {
+          setHasErpPassword(true);
+        }
         if (r && r.user) {
           setF(prev => {
             const next = {
@@ -498,17 +669,35 @@ function UserInfo() {
   };
 
   async function submit() {
+    const cleanEmail = (f.email || '').trim().toLowerCase();
     if (!f.first_name?.trim() || !f.last_name?.trim()) {
       return setError('لطفاً نام و نام خانوادگی را وارد کنید.');
+    }
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return setError('وارد کردن ایمیل معتبر الزامی است.');
+    }
+    if (!hasErpPassword && password.length < 8) {
+      return setError('رمز عبور پنل ERP باید حداقل ۸ کاراکتر باشد.');
+    }
+    if (password && password.length < 8) {
+      return setError('رمز عبور پنل ERP باید حداقل ۸ کاراکتر باشد.');
+    }
+    if (password && password !== confirmPassword) {
+      return setError('تکرار رمز عبور مطابقت ندارد.');
     }
     try {
       setLoading(true);
       setError('');
       await api('/onboarding/user', {
         method: 'POST',
-        body: JSON.stringify(f),
+        body: JSON.stringify({
+          first_name: f.first_name.trim(),
+          last_name: f.last_name.trim(),
+          email: cleanEmail,
+          ...(password ? { password } : {}),
+        }),
       });
-      localStorage.setItem('draft_onboard_user', JSON.stringify(f));
+      localStorage.setItem('draft_onboard_user', JSON.stringify({ ...f, email: cleanEmail }));
       nav('/onboarding/company');
     } catch (e) {
       setError(e.message);
@@ -519,17 +708,43 @@ function UserInfo() {
 
   function goBack() {
     localStorage.setItem('draft_onboard_user', JSON.stringify(f));
-    nav('/auth');
+    nav('/onboarding/domain');
   }
 
   return (
     <Onboard active={1}>
       <h1>اطلاعات کاربری</h1>
-      <p>اطلاعات پایه حساب خود را وارد کنید.</p>
+      <p>ایمیل و رمز عبور زیر برای ورود مستقیم با پسورد به پنل ERP اختصاصی شما استفاده می‌شود.</p>
       <div className="form-grid">
         <Field label="نام" value={f.first_name} set={v => handleChange('first_name', v)} />
         <Field label="نام خانوادگی" value={f.last_name} set={v => handleChange('last_name', v)} />
-        <Field wide label="ایمیل (اختیاری)" type="email" value={f.email} set={v => handleChange('email', v)} />
+        <Field
+          wide
+          label="ایمیل (الزامی)"
+          type="email"
+          dir="ltr"
+          placeholder="name@company.com"
+          value={f.email}
+          set={v => handleChange('email', v)}
+        />
+        <Field
+          label={hasErpPassword ? 'رمز عبور جدید پنل ERP (اختیاری)' : 'رمز عبور پنل ERP (الزامی)'}
+          type="password"
+          dir="ltr"
+          autoComplete="new-password"
+          placeholder="حداقل ۸ کاراکتر"
+          value={password}
+          set={setPassword}
+        />
+        <Field
+          label="تکرار رمز عبور پنل ERP"
+          type="password"
+          dir="ltr"
+          autoComplete="new-password"
+          placeholder="تکرار رمز عبور"
+          value={confirmPassword}
+          set={setConfirmPassword}
+        />
       </div>
       {error && <div className="alert error">{error}</div>}
       <div className="step-actions">
@@ -1171,14 +1386,16 @@ function Plans() {
 const userNav = [
   ['overview', 'داشبورد', LayoutDashboard],
   ['payments', 'پرداخت‌ها', Receipt],
+  ['partners', 'نمایندگی و کسب درآمد', Award],
   ['support', 'پشتیبانی', Headphones],
   ['profile', 'تنظیمات حساب', Settings],
 ];
 
-function Shell({ admin = false, tab, setTab, children, name, role }) {
+function Shell({ admin = false, tab, setTab, children, name, role, partnerTag = null }) {
   const [open, setOpen] = useState(false);
   const [badgeCount, setBadgeCount] = useState(0);
   const [pendingPaymentsCount, setPendingPaymentsCount] = useState(0);
+  const [pendingPartnersCount, setPendingPartnersCount] = useState(0);
   const isFetchingRef = useRef(false);
 
   const fetchBadge = () => {
@@ -1196,7 +1413,13 @@ function Shell({ admin = false, tab, setTab, children, name, role }) {
           .catch(() => {})
       : Promise.resolve();
 
-    Promise.allSettled([p1, p2]).finally(() => {
+    const p3 = admin
+      ? api('/admin/partners/pending-count')
+          .then(res => setPendingPartnersCount(res.count ?? 0))
+          .catch(() => {})
+      : Promise.resolve();
+
+    Promise.allSettled([p1, p2, p3]).finally(() => {
       isFetchingRef.current = false;
     });
   };
@@ -1207,11 +1430,13 @@ function Shell({ admin = false, tab, setTab, children, name, role }) {
     window.addEventListener('ticket-updated', fetchBadge);
     window.addEventListener('payment-completed', fetchBadge);
     window.addEventListener('order-updated', fetchBadge);
+    window.addEventListener('partner-updated', fetchBadge);
     return () => {
       clearInterval(timer);
       window.removeEventListener('ticket-updated', fetchBadge);
       window.removeEventListener('payment-completed', fetchBadge);
       window.removeEventListener('order-updated', fetchBadge);
+      window.removeEventListener('partner-updated', fetchBadge);
     };
   }, [admin]);
 
@@ -1230,6 +1455,7 @@ function Shell({ admin = false, tab, setTab, children, name, role }) {
       ['packages', 'سیستم قیمت‌گذاری و تب‌ها', Package],
       ['orders', 'خرید و تراکنش‌ها', CreditCard],
       ['subscriptions', 'اشتراک‌ها و آزمایشی', Clock3],
+      ['partners', 'مدیریت نمایندگان', Award],
       ['tickets', 'مدیریت تیکت‌های پشتیبانی', Headphones],
       ['gateways', 'درگاه شاپرک و SMS.ir', MessageSquare],
       ['audit', 'لاگ‌های امنیتی (Audit)', ShieldCheck],
@@ -1241,6 +1467,7 @@ function Shell({ admin = false, tab, setTab, children, name, role }) {
       ['support', 'مدیریت تیکت‌های پشتیبانی', Headphones],
       ['overview', 'داشبورد', LayoutDashboard],
       ['payments', 'پرداخت‌ها', Receipt],
+      ['partners', 'نمایندگی و کسب درآمد', Award],
       ['profile', 'تنظیمات حساب', Settings],
     ] : userNav
   );
@@ -1256,6 +1483,7 @@ function Shell({ admin = false, tab, setTab, children, name, role }) {
           {nav.map(([id, label, Icon]) => {
             const hasTicketBadge = (id === 'support' || id === 'tickets') && badgeCount > 0;
             const hasPaymentBadge = id === 'payments' && pendingPaymentsCount > 0;
+            const hasPartnerBadge = admin && id === 'partners' && pendingPartnersCount > 0;
             return (
               <button key={id} className={tab === id ? 'active' : ''} onClick={() => { setTab(id); setOpen(false); }}>
                 <Icon />
@@ -1274,6 +1502,15 @@ function Shell({ admin = false, tab, setTab, children, name, role }) {
                     {Number(pendingPaymentsCount).toLocaleString('fa-IR')}
                   </span>
                 )}
+                {hasPartnerBadge && (
+                  <span
+                    className="nav-badge"
+                    style={{ background: '#f59e0b', color: '#ffffff', animation: 'pulse 2s infinite' }}
+                    title={`${Number(pendingPartnersCount).toLocaleString('fa-IR')} درخواست نمایندگی در انتظار تایید`}
+                  >
+                    {Number(pendingPartnersCount).toLocaleString('fa-IR')}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -1288,7 +1525,28 @@ function Shell({ admin = false, tab, setTab, children, name, role }) {
           <button className="menu" onClick={() => setOpen(true)}><Menu /></button>
           <div>
             <b>{admin ? 'پنل مدیریت' : 'پنل کاربری'}</b>
-            <span>{name || 'کارویتا'}</span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <span>{name || 'کارویتا'}</span>
+              {!admin && partnerTag && (
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    padding: '2px 10px',
+                    borderRadius: '999px',
+                    fontSize: '0.75rem',
+                    fontWeight: 700,
+                    background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.16), rgba(5, 150, 105, 0.22))',
+                    color: '#059669',
+                    border: '1px solid rgba(16, 185, 129, 0.35)',
+                  }}
+                >
+                  <Award size={13} />
+                  <span>{partnerTag}</span>
+                </span>
+              )}
+            </span>
           </div>
           <div style={{ marginRight: 'auto', display: 'flex', alignItems: 'center', gap: '12px' }}>
             {(getStoredRole() === 'admin' || getStoredRole() === 'support') && (
@@ -1321,6 +1579,14 @@ function Dashboard() {
   const [pendingCount, setPendingCount] = useState(0);
 
   const [paymentAlert, setPaymentAlert] = useState(null);
+  const [erpCredsOpen, setErpCredsOpen] = useState(false);
+
+  const handleEnterErp = () => {
+    launchErpSso({
+      onNeedsCredentials: () => setErpCredsOpen(true),
+      onError: msg => setPaymentAlert({ type: 'error', message: msg }),
+    });
+  };
 
   const refreshData = () => {
     const token = getAuthToken();
@@ -1522,11 +1788,38 @@ function Dashboard() {
   const canRenewSubscription = isExpired || remainingDays <= 30 || isTrial(targetSub) || canRenewEarly;
 
   return (
-    <Shell tab={tab} setTab={setTab} name={currentUser.first_name || 'کاربر'} role={currentUser?.role}>
+    <Shell
+      tab={tab}
+      setTab={setTab}
+      name={currentUser.first_name || 'کاربر'}
+      role={currentUser?.role}
+      partnerTag={currentUser?.is_partner ? (currentUser?.partner_tag || 'نماینده رسمی') : null}
+    >
       {tab !== 'support' && tab !== 'renew' && tab !== 'resources' && (
         <div className="page-head">
           <div>
-            <h1>سلام {currentUser.first_name || 'کاربر عزیز'} 👋</h1>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+              <h1>سلام {currentUser.first_name || 'کاربر عزیز'} 👋</h1>
+              {currentUser?.is_partner && (
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    padding: '4px 12px',
+                    borderRadius: '999px',
+                    fontSize: '0.8rem',
+                    fontWeight: 700,
+                    background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.16), rgba(5, 150, 105, 0.22))',
+                    color: '#059669',
+                    border: '1px solid rgba(16, 185, 129, 0.35)',
+                  }}
+                >
+                  <Award size={15} />
+                  <span>{currentUser.partner_tag || 'نماینده رسمی'}</span>
+                </span>
+              )}
+            </div>
             <p>وضعیت حساب و سرویس‌های خود را از اینجا مدیریت کنید.</p>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
@@ -1860,6 +2153,7 @@ function Dashboard() {
                 setTab('renew');
               }}
               onBuyNew={() => nav('/plans')}
+              onEnterErp={handleEnterErp}
             />
           </Panel>
         </>
@@ -1886,6 +2180,9 @@ function Dashboard() {
       {tab === 'payments' && (
         <UserPaymentsView />
       )}
+      {tab === 'partners' && (
+        <UserPartnerView />
+      )}
       {tab === 'support' && (
         <UserTicketsView />
       )}
@@ -1895,6 +2192,16 @@ function Dashboard() {
           onUpdateUser={u => setD({ ...d, user: u })} 
         />
       )}
+      <ErpCredentialsModal
+        open={erpCredsOpen}
+        initialEmail={currentUser?.email || ''}
+        onClose={() => setErpCredsOpen(false)}
+        onSaved={() => {
+          setErpCredsOpen(false);
+          refreshData();
+          handleEnterErp();
+        }}
+      />
     </Shell>
   );
 }
@@ -1909,7 +2216,7 @@ function getRemainingDaysText(expiresAt, status) {
   return `${days} روز تا انقضا`;
 }
 
-function Subscriptions({ data, onOpenDetails, onBuyNew }) {
+function Subscriptions({ data, onOpenDetails, onBuyNew, onEnterErp }) {
   const nav = useNavigate();
   const list = Array.isArray(data) ? data : [];
   return (
@@ -2003,7 +2310,7 @@ function Subscriptions({ data, onOpenDetails, onBuyNew }) {
                 <button 
                   type="button" 
                   className="btn-sub-enter-portal"
-                  onClick={() => window.open('https://crm.karovita.ir', '_blank', 'noopener,noreferrer')}
+                  onClick={() => (onEnterErp ? onEnterErp(x) : null)}
                 >
                   <LogIn size={15} />
                   <span>ورود به پنل شخصی ERP</span>
@@ -2228,6 +2535,9 @@ function AdminContent({ tab, data, reload }) {
   }
   if (tab === 'subscriptions') {
     return <AdminSubscriptionsManagement onReloadParent={reload} />;
+  }
+  if (tab === 'partners') {
+    return <AdminPartnersManagement />;
   }
   return null;
 }
@@ -2472,6 +2782,16 @@ function WorkspaceRoute() {
 }
 
 function App() {
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const ref = params.get('ref');
+      if (ref && ref.trim()) {
+        localStorage.setItem('karovita_pending_ref', ref.trim().toUpperCase());
+      }
+    } catch {}
+  }, []);
+
   return (
     <BrowserRouter>
       <OfflineBanner />
@@ -2482,6 +2802,7 @@ function App() {
         <Route path="/trial" element={<Auth defaultIntent="trial" />} />
         <Route path="/free-trial" element={<Auth defaultIntent="trial" />} />
         <Route path="/auth" element={<Auth />} />
+        <Route path="/onboarding/domain" element={<Guard><DomainSetup /></Guard>} />
         <Route path="/onboarding/user" element={<Guard><UserInfo /></Guard>} />
         <Route path="/onboarding/company" element={<Guard><Company /></Guard>} />
         <Route path="/plans" element={<Guard><Plans /></Guard>} />

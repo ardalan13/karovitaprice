@@ -19,6 +19,7 @@ export interface User {
   onboarding_step: number;
   onboarding_completed_at: string | null;
   mobile_verified_at: string | null;
+  referredBy?: number | null;
   created_at: string;
   updated_at: string;
   deleted_at?: string | null;
@@ -38,6 +39,13 @@ export interface Company {
   city?: string;
   address?: string;
   phone?: string;
+  subdomain?: string;
+  erp_status?: 'pending' | 'provisioning' | 'active' | 'failed';
+  erp_url?: string;
+  erp_db?: string;
+  erp_admin_login?: string;
+  erp_admin_password_enc?: string;
+  erp_provision_error?: string;
   status?: string;
   is_active?: boolean;
   created_at: string;
@@ -348,6 +356,67 @@ export interface PushSubscriptionItem {
   updated_at: string;
 }
 
+export interface Partner {
+  id: number;
+  user_id: number;
+  referral_code: string;
+  status: 'pending' | 'active' | 'inactive' | 'suspended' | 'rejected';
+  custom_commission_rate?: number | null;
+  bank_card_number?: string | null;
+  iban?: string | null;
+  account_holder?: string | null;
+  notes?: string | null;
+  applied_at?: string | null;
+  reviewed_at?: string | null;
+  reviewed_by?: number | null;
+  rejection_reason?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Commission {
+  id: number;
+  partner_id: number;
+  partner_user_id: number;
+  referred_user_id: number;
+  order_id: number;
+  transaction_id?: number | null;
+  order_amount: number;
+  net_amount: number;
+  vat_amount: number;
+  commission_rate: number;
+  commission_amount: number;
+  status: 'pending' | 'approved' | 'paid' | 'cancelled';
+  payout_id?: number | null;
+  description?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Payout {
+  id: number;
+  partner_id: number;
+  partner_user_id: number;
+  amount: number;
+  status: 'pending' | 'paid' | 'rejected';
+  tracking_code?: string | null;
+  payment_method?: string | null;
+  notes?: string | null;
+  commission_ids?: number[];
+  paid_at?: string | null;
+  created_by?: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PartnerSettings {
+  enabled: boolean;
+  default_commission_rate: number;
+  min_payout_amount: number;
+  commission_on_renewals: boolean;
+  auto_approve_commissions: boolean;
+}
+
 const DB_FILE_PATH = path.join(process.cwd(), 'data', 'db.json');
 
 class Database {
@@ -360,8 +429,21 @@ class Database {
   private nextOtpId = 1;
   private nextAuditLogId = 5001;
   private nextPushSubId = 1;
+  private nextPartnerId = 1;
+  private nextCommissionId = 1;
+  private nextPayoutId = 1;
 
   public pushSubscriptions: PushSubscriptionItem[] = [];
+  public partners: Partner[] = [];
+  public commissions: Commission[] = [];
+  public payouts: Payout[] = [];
+  public partnerSettings: PartnerSettings = {
+    enabled: true,
+    default_commission_rate: 10,
+    min_payout_amount: 500000,
+    commission_on_renewals: true,
+    auto_approve_commissions: true,
+  };
 
   public users: User[] = [
     {
@@ -626,6 +708,9 @@ class Database {
         nextHistoryId: this.nextHistoryId,
         nextAuditLogId: this.nextAuditLogId,
         nextPushSubId: this.nextPushSubId,
+        nextPartnerId: this.nextPartnerId,
+        nextCommissionId: this.nextCommissionId,
+        nextPayoutId: this.nextPayoutId,
         users: this.users,
         companies: this.companies,
         packages: this.packages,
@@ -648,6 +733,10 @@ class Database {
         gatewaySettings: this.gatewaySettings,
         pwaSettings: this.pwaSettings,
         smsLogs: this.smsLogs,
+        partners: this.partners,
+        commissions: this.commissions,
+        payouts: this.payouts,
+        partnerSettings: this.partnerSettings,
       };
       fs.writeFileSync(DB_FILE_PATH, JSON.stringify(data, null, 2), 'utf-8');
     } catch (err) {
@@ -742,6 +831,10 @@ class Database {
             this.pwaSettings = { ...this.pwaSettings, ...data.pwaSettings };
           }
           if (data.smsLogs && Array.isArray(data.smsLogs)) this.smsLogs = data.smsLogs;
+          if (data.partners && Array.isArray(data.partners)) this.partners = data.partners;
+          if (data.commissions && Array.isArray(data.commissions)) this.commissions = data.commissions;
+          if (data.payouts && Array.isArray(data.payouts)) this.payouts = data.payouts;
+          if (data.partnerSettings) this.partnerSettings = { ...this.partnerSettings, ...data.partnerSettings };
 
           if (data.nextUserId) this.nextUserId = data.nextUserId;
           if (data.nextCompanyId) this.nextCompanyId = data.nextCompanyId;
@@ -757,6 +850,9 @@ class Database {
           if (data.nextHistoryId) this.nextHistoryId = data.nextHistoryId;
           if (data.nextAuditLogId) this.nextAuditLogId = data.nextAuditLogId;
           if (data.nextPushSubId) this.nextPushSubId = data.nextPushSubId;
+          if (data.nextPartnerId) this.nextPartnerId = data.nextPartnerId;
+          if (data.nextCommissionId) this.nextCommissionId = data.nextCommissionId;
+          if (data.nextPayoutId) this.nextPayoutId = data.nextPayoutId;
           return;
         }
       }
@@ -1197,6 +1293,7 @@ class Database {
       onboarding_step: 1,
       onboarding_completed_at: null,
       mobile_verified_at: new Date().toISOString(),
+      referredBy: null,
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     };
@@ -1251,6 +1348,18 @@ class Database {
     return this.companies.find(c => c.user_id === userId);
   }
 
+  getCompanyBySubdomain(subdomain: string): Company | undefined {
+    const clean = String(subdomain || '').trim().toLowerCase();
+    if (!clean) return undefined;
+    return this.companies.find(c => !c.deleted_at && (c.subdomain || '').toLowerCase() === clean);
+  }
+
+  isSubdomainAvailable(subdomain: string, excludeUserId?: number): boolean {
+    const existing = this.getCompanyBySubdomain(subdomain);
+    if (!existing) return true;
+    return excludeUserId !== undefined && existing.user_id === excludeUserId;
+  }
+
   upsertCompany(userId: number, name: string, industry: string, employee_count: number, extraFields?: Partial<Company>): Company {
     let company = this.getCompanyByUserId(userId);
     if (company) {
@@ -1266,7 +1375,12 @@ class Database {
         if (extraFields.city !== undefined) company.city = extraFields.city;
         if (extraFields.address !== undefined) company.address = extraFields.address;
         if (extraFields.phone !== undefined) company.phone = extraFields.phone;
-      }
+        if (extraFields.subdomain !== undefined) company.subdomain = extraFields.subdomain;
+        if (extraFields.erp_status !== undefined) company.erp_status = extraFields.erp_status;
+        if (extraFields.erp_url !== undefined) company.erp_url = extraFields.erp_url;
+        if (extraFields.erp_db !== undefined) company.erp_db = extraFields.erp_db;
+        if (extraFields.erp_admin_login !== undefined) company.erp_admin_login = extraFields.erp_admin_login;
+        if (extraFields.erp_provision_error !== undefined) company.erp_provision_error = extraFields.erp_provision_error;      }
       company.updated_at = new Date().toISOString();
     } else {
       company = {
@@ -1283,6 +1397,11 @@ class Database {
         city: extraFields?.city,
         address: extraFields?.address,
         phone: extraFields?.phone,
+        subdomain: extraFields?.subdomain,
+        erp_status: extraFields?.erp_status,
+        erp_url: extraFields?.erp_url,
+        erp_db: extraFields?.erp_db,
+        erp_admin_login: extraFields?.erp_admin_login,
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       };
@@ -2025,6 +2144,18 @@ class Database {
 
   getAllPushSubscriptions(): PushSubscriptionItem[] {
     return this.pushSubscriptions;
+  }
+
+  allocatePartnerId(): number {
+    return this.nextPartnerId++;
+  }
+
+  allocateCommissionId(): number {
+    return this.nextCommissionId++;
+  }
+
+  allocatePayoutId(): number {
+    return this.nextPayoutId++;
   }
 }
 

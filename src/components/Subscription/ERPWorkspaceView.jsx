@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { 
   ArrowRight, 
   ExternalLink, 
@@ -15,11 +15,16 @@ import {
   Calendar,
   CreditCard
 } from 'lucide-react';
-
-const ERP_PORTAL_URL = 'https://crm.karovita.ir';
+import { launchErpSso } from '../../utils/erpSso';
+import { ErpCredentialsModal } from './ErpCredentialsModal';
 
 export function ERPWorkspaceView({ subscription, user, onBackToDashboard }) {
+  const [erpCredsOpen, setErpCredsOpen] = useState(false);
   if (!subscription) return null;
+
+  const portalUrl = subscription?.server_instance?.portal_url?.startsWith('http')
+    ? subscription.server_instance.portal_url
+    : (user?.subdomain ? `https://${user.subdomain}.erp.karovita.ir` : 'https://erp.karovita.ir');
 
   const isExpired = new Date(subscription.expires_at) < new Date();
   const isTrial = subscription.source === 'trial';
@@ -49,7 +54,9 @@ export function ERPWorkspaceView({ subscription, user, onBackToDashboard }) {
   }
 
   const handleOpenErpPortal = () => {
-    window.open(ERP_PORTAL_URL, '_blank', 'noopener,noreferrer');
+    launchErpSso({
+      onNeedsCredentials: () => setErpCredsOpen(true),
+    });
   };
 
   return (
@@ -223,6 +230,15 @@ export function ERPWorkspaceView({ subscription, user, onBackToDashboard }) {
           ))}
         </div>
       </div>
+      <ErpCredentialsModal
+        open={erpCredsOpen}
+        initialEmail={user?.email || ''}
+        onClose={() => setErpCredsOpen(false)}
+        onSaved={() => {
+          setErpCredsOpen(false);
+          handleOpenErpPortal();
+        }}
+      />
     </div>
   );
 }
