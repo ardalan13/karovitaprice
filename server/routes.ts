@@ -2,6 +2,12 @@ import { Router, Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { db, User } from './db';
 import {
+  triggerProvisionForUser,
+  getTenantInitialCredentials,
+  updateOdooUserCredentials,
+  createOdooSessionForUser,
+} from './odooProvisioner';
+import {
   otpRequestLimiter,
   otpVerifyLimiter,
   ticketSubmissionLimiter,
@@ -318,6 +324,7 @@ router.post('/auth/otp/verify', otpVerifyLimiter, (req: Request, res: Response) 
 
   const token = jwt.sign({ sub: user.id }, JWT_SECRET, { expiresIn: '30d' });
   const hasSub = db.subscriptions.some(s => s.user_id === user!.id && s.status === 'active' && (!s.expires_at || new Date(s.expires_at) > new Date()));
+  const hasSubdomain = Boolean(db.getCompanyByUserId(user.id)?.subdomain);
 
   const cookieExpireDays = 30;
   const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
@@ -343,9 +350,11 @@ router.post('/auth/otp/verify', otpVerifyLimiter, (req: Request, res: Response) 
     token: token,
     token_type: 'Bearer',
     expires_in: 3600 * 24 * cookieExpireDays,
+    has_subdomain: hasSubdomain,
     user: {
       ...user,
       has_subscription: hasSub,
+      has_subdomain: hasSubdomain,
     },
   });
 });
@@ -361,6 +370,183 @@ router.post('/auth/logout', (_req: Request, res: Response) => {
 // -------------------------------------------------------------
 // Onboarding & Profile Routes
 // -------------------------------------------------------------
+const RESERVED_SUBDOMAINS = new Set([
+  'www', 'app', 'erp', 'api', 'admin', 'mail', 'crm', 'root', 'karovita',
+  'odoo', 'postgres', 'support', 'billing', 'test', 'demo', 'static',
+  'assets', 'cdn', 'file', 'files', 'ns1', 'ns2', 'smtp', 'imap', 'ftp',
+]);
+
+function validateSubdomainInput(raw: string): { valid: boolean; clean: string; message?: string } {
+  const clean = String(raw || '').trim().toLowerCase();
+  if (clean.length < 3 || clean.length > 32) {
+    return { valid: false, clean, message: 'نام دامنه باید بین ۳ تا ۳۲ کاراکتر باشد.' };
+  }
+  if (!/^[a-z0-9][a-z0-9-]{1,30}[a-z0-9]$/.test(clean) || clean.includes('--')) {
+    return { valid: false, clean, message: 'فقط حروف انگلیسی کوچک، اعداد و خط تیره (-) مجاز است و نباید با خط تیره شروع یا تمام شود.' };
+  }
+  if (RESERVED_SUBDOMAINS.has(clean)) {
+    return { valid: false, clean, message: 'این نام دامنه رزرو شده است. لطفاً نام دیگری انتخاب کنید.' };
+  }
+  return { valid: true, clean };
+}
+
+router.get('/internal/caddy-check', (req: Request, res: Response) => {
+  const domain = String(req.query.domain || '').trim().toLowerCase();
+  const match = domain.match(/^([a-z0-9-]+)\.erp\.karovita\.ir$/);
+  if (!match) {
+    return res.status(404).send('not allowed');
+  }
+  const sub = match[1];
+  if (sub === 'karovita' || db.getCompanyBySubdomain(sub)) {
+    return res.status(200).send('ok');
+  }
+  return res.status(404).send('unknown tenant');
+});
+
+router.get('/onboarding/domain/check', authMiddleware, (req: Request, res: Response) => {
+  const user = (req as any).user as User;
+  const check = validateSubdomainInput(String(req.query.subdomain || ''));
+  if (!check.valid) {
+    return res.json({ available: false, subdomain: check.clean, message: check.message });
+  }
+  const available = db.isSubdomainAvailable(check.clean, user.id);
+  return res.json({
+    available,
+    subdomain: check.clean,
+    full_domain: `${check.clean}.erp.karovita.ir`,
+    message: available ? 'این دامنه آزاد است و قابل ثبت می‌باشد.' : 'این دامنه قبلاً ثبت شده است. لطفاً نام دیگری انتخاب کنید.',
+  });
+});
+
+router.post('/onboarding/domain', authMiddleware, (req: Request, res: Response) => {
+  const user = (req as any).user as User;
+  const check = validateSubdomainInput(String(req.body.subdomain || ''));
+  if (!check.valid) {
+    return res.status(422).json({ message: check.message });
+  }
+  if (!db.isSubdomainAvailable(check.clean, user.id)) {
+    return res.status(409).json({ message: 'این دامنه قبلاً ثبت شده است. لطفاً نام دیگری انتخاب کنید.' });
+  }
+
+  const existingCompany = db.getCompanyByUserId(user.id);
+  const erpUrl = `https://${check.clean}.erp.karovita.ir`;
+  if (existingCompany) {
+    existingCompany.subdomain = check.clean;
+    existingCompany.erp_url = erpUrl;
+    existingCompany.erp_db = check.clean;
+    existingCompany.updated_at = new Date().toISOString();
+    db.save();
+  } else {
+    db.upsertCompany(user.id, '', '', 1, {
+      subdomain: check.clean,
+      erp_url: erpUrl,
+      erp_db: check.clean,
+      erp_status: 'pending',
+    });
+  }
+
+  return res.json({
+    message: 'دامنه اختصاصی با موفقیت ثبت شد.',
+    subdomain: check.clean,
+    full_domain: `${check.clean}.erp.karovita.ir`,
+    erp_url: erpUrl,
+  });
+});
+
+router.get('/erp/status', authMiddleware, (req: Request, res: Response) => {
+  const user = (req as any).user as User;
+  const company = db.getCompanyByUserId(user.id);
+  const subdomain = company?.subdomain || null;
+  return res.json({
+    subdomain,
+    erp_status: company?.erp_status || 'pending',
+    erp_url: company?.erp_url || (subdomain ? `https://${subdomain}.erp.karovita.ir` : 'https://erp.karovita.ir'),
+    erp_db: company?.erp_db || subdomain,
+    erp_admin_login: company?.erp_admin_login || user.email || `${user.mobile}@karovita.ir`,
+    erp_provision_error: company?.erp_provision_error || null,
+  });
+});
+
+router.get('/erp/credentials', authMiddleware, async (req: Request, res: Response) => {
+  const user = (req as any).user as User;
+  const creds = await getTenantInitialCredentials(user.id);
+  return res.json(creds);
+});
+
+// ثبت ایمیل و رمز ورود پنل ERP اختصاصی کاربر (ایمیل = نام کاربری ورود)
+router.post('/erp/credentials', authMiddleware, async (req: Request, res: Response) => {
+  const user = (req as any).user as User;
+  const email = String(req.body.email || '').trim().toLowerCase();
+  const password = String(req.body.password || '');
+  const confirm = String(req.body.confirm_password ?? req.body.confirmPassword ?? password);
+
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(422).json({ message: 'ایمیل معتبر برای ورود به پنل ERP الزامی است.' });
+  }
+  if (password.length < 8) {
+    return res.status(422).json({ message: 'رمز عبور پنل ERP باید حداقل ۸ کاراکتر باشد.' });
+  }
+  if (password !== confirm) {
+    return res.status(422).json({ message: 'تکرار رمز عبور مطابقت ندارد.' });
+  }
+
+  try {
+    const result = await updateOdooUserCredentials(user.id, email, password);
+    return res.json({
+      message: 'ایمیل و رمز ورود پنل ERP ثبت شد.',
+      login: email,
+      synced_to_odoo: result.syncedToOdoo,
+    });
+  } catch (err: any) {
+    return res.status(422).json({ message: err?.message || 'ثبت اطلاعات ورود پنل ERP ناموفق بود.' });
+  }
+});
+
+// ورود بدون رمز (SSO) به پنل ERP اختصاصی کاربر با دامنه شخصی خودش
+router.get('/erp/sso-login', authMiddleware, async (req: Request, res: Response) => {
+  const user = (req as any).user as User;
+  try {
+    const result = await createOdooSessionForUser(user.id);
+    if (result.needsCredentials) {
+      return res.status(409).json({
+        code: 'NEEDS_CREDENTIALS',
+        message: 'برای ورود به پنل ERP، ابتدا ایمیل و رمز عبور پنل خود را ثبت کنید.',
+        erp_url: result.erpUrl,
+      });
+    }
+    const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
+    res.cookie('session_id', result.sessionId, {
+      domain: process.env.ERP_COOKIE_DOMAIN || '.karovita.ir',
+      path: '/',
+      maxAge: 1000 * 60 * 60 * 24 * 7,
+      httpOnly: true,
+      secure: isHttps,
+      sameSite: 'lax',
+    });
+    return res.json({ url: result.erpUrl });
+  } catch (err: any) {
+    return res.status(502).json({
+      message: err?.message || 'ورود خودکار به پنل ERP ناموفق بود. لطفاً چند لحظه بعد دوباره تلاش کنید.',
+    });
+  }
+});
+
+router.post('/erp/retry-provision', authMiddleware, (req: Request, res: Response) => {
+  const user = (req as any).user as User;
+  const company = db.getCompanyByUserId(user.id);
+  if (!company?.subdomain) {
+    return res.status(422).json({ message: 'ابتدا دامنه اختصاصی خود را انتخاب کنید.' });
+  }
+  const activeSub = db.subscriptions.find(
+    s => s.user_id === user.id && s.status === 'active' && (!s.expires_at || new Date(s.expires_at) > new Date())
+  );
+  if (!activeSub) {
+    return res.status(403).json({ message: 'برای راه‌اندازی ERP ابتدا اشتراک یا دوره آزمایشی فعال کنید.' });
+  }
+  triggerProvisionForUser(user.id, activeSub.module_ids || []);
+  return res.json({ message: 'راه‌اندازی مجدد پنل ERP در صف اجرا قرار گرفت.', erp_status: 'provisioning' });
+});
+
 router.get('/onboarding', authMiddleware, (req: Request, res: Response) => {
   const user = (req as any).user as User;
   const company = db.getCompanyByUserId(user.id) || null;
@@ -372,6 +558,8 @@ router.get('/onboarding', authMiddleware, (req: Request, res: Response) => {
       has_subscription: hasSub,
     },
     company,
+    has_subdomain: Boolean(company?.subdomain),
+    has_erp_password: Boolean(company?.erp_admin_password_enc),
     next_step: user.onboarding_step,
     has_subscription: hasSub,
     trial_subscription: trialSub,
@@ -379,26 +567,41 @@ router.get('/onboarding', authMiddleware, (req: Request, res: Response) => {
   });
 });
 
-router.post('/onboarding/user', authMiddleware, (req: Request, res: Response) => {
+router.post('/onboarding/user', authMiddleware, async (req: Request, res: Response) => {
   const user = (req as any).user as User;
   const first_name = String(req.body.first_name || '').trim();
   const last_name = String(req.body.last_name || '').trim();
-  const email = String(req.body.email || '').trim();
+  const email = String(req.body.email || '').trim().toLowerCase();
+  const password = String(req.body.password || '');
 
   if (first_name.length < 2 || last_name.length < 2) {
     return res.status(422).json({ message: 'نام و نام خانوادگی را کامل وارد کنید.' });
   }
 
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    return res.status(422).json({ message: 'ایمیل معتبر نیست.' });
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(422).json({ message: 'وارد کردن ایمیل معتبر الزامی است.' });
+  }
+
+  const company = db.getCompanyByUserId(user.id);
+  const hasExistingPassword = Boolean(company?.erp_admin_password_enc);
+
+  if (password && password.length < 8) {
+    return res.status(422).json({ message: 'رمز عبور پنل ERP باید حداقل ۸ کاراکتر باشد.' });
+  }
+  if (!password && !hasExistingPassword) {
+    return res.status(422).json({ message: 'ثبت رمز عبور پنل ERP الزامی است.' });
   }
 
   user.first_name = first_name;
   user.last_name = last_name;
-  user.email = email || null;
+  user.email = email;
   user.onboarding_step = Math.max(user.onboarding_step, 2);
   user.updated_at = new Date().toISOString();
   db.save();
+
+  if (password) {
+    await updateOdooUserCredentials(user.id, email, password);
+  }
 
   return res.json({
     message: 'اطلاعات کاربری ذخیره شد.',
@@ -649,6 +852,11 @@ router.post('/trial', authMiddleware, (req: Request, res: Response) => {
     db.save();
   }
 
+  const trialCompany = db.getCompanyByUserId(user.id);
+  if (trialCompany?.subdomain) {
+    triggerProvisionForUser(user.id, selectedModuleIds);
+  }
+
   return res.status(201).json({ message: 'دوره آزمایشی ۵ روزه کارویتا برای شما فعال شد.' });
 });
 
@@ -769,6 +977,10 @@ router.post('/orders', authMiddleware, orderCreationLimiter, async (req: Request
     if (!user.onboarding_completed_at) {
       user.onboarding_completed_at = new Date().toISOString();
       user.onboarding_step = 3;
+    }
+    const freeTenantCompany = db.getCompanyByUserId(user.id);
+    if (freeTenantCompany?.subdomain) {
+      triggerProvisionForUser(user.id, order.module_ids || []);
     }
     // Send automated Proforma/Invoice SMS notification
     const clientOrigin = `${req.protocol}://${req.get('host') || 'localhost:3000'}`;
@@ -912,8 +1124,14 @@ const handleCallback = async (req: Request, res: Response) => {
 
       db.save();
 
-      // Calculate & record affiliate/partner commission on successful Zibal payment
+// Calculate & record affiliate/partner commission on successful Zibal payment
       processZibalPartnerCommission(order, tx, req);
+
+      // Provision tenant Odoo instance after successful payment
+      const paidTenantCompany = db.getCompanyByUserId(tx.user_id);
+      if (paidTenantCompany?.subdomain) {
+        triggerProvisionForUser(tx.user_id, order.module_ids || []);
+      }
 
       // Log financial audit event
       logFinancialEvent(req, {
@@ -1021,8 +1239,8 @@ router.get('/dashboard', authMiddleware, (req: Request, res: Response) => {
         price: pkg?.price || order?.amount || 0,
         usage_percent: s.usage_limit ? Math.round((s.usage_used / s.usage_limit) * 100) : 0,
         server_instance: {
-          subdomain: `${safeCompanySlug}-${user.id}.karovita.ir`,
-          portal_url: `/workspace/${s.id}`,
+          subdomain: company?.subdomain ? `${company.subdomain}.erp.karovita.ir` : `${safeCompanySlug}-${user.id}.karovita.ir`,
+          portal_url: company?.subdomain ? `https://${company.subdomain}.erp.karovita.ir` : `/workspace/${s.id}`,
           status: isSubActive ? 'online' : 'paused',
           ssl: true,
           database: 'PostgreSQL 16 Enterprise (اختصاصی)',
