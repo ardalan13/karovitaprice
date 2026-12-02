@@ -631,12 +631,18 @@ function UserInfo() {
       return { first_name: '', last_name: '', email: '' };
     }
   });
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [hasErpPassword, setHasErpPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     api('/onboarding')
       .then(r => {
+        if (r?.has_erp_password) {
+          setHasErpPassword(true);
+        }
         if (r && r.user) {
           setF(prev => {
             const next = {
@@ -659,17 +665,35 @@ function UserInfo() {
   };
 
   async function submit() {
+    const cleanEmail = (f.email || '').trim().toLowerCase();
     if (!f.first_name?.trim() || !f.last_name?.trim()) {
       return setError('لطفاً نام و نام خانوادگی را وارد کنید.');
+    }
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return setError('وارد کردن ایمیل معتبر الزامی است.');
+    }
+    if (!hasErpPassword && password.length < 8) {
+      return setError('رمز عبور پنل ERP باید حداقل ۸ کاراکتر باشد.');
+    }
+    if (password && password.length < 8) {
+      return setError('رمز عبور پنل ERP باید حداقل ۸ کاراکتر باشد.');
+    }
+    if (password && password !== confirmPassword) {
+      return setError('تکرار رمز عبور مطابقت ندارد.');
     }
     try {
       setLoading(true);
       setError('');
       await api('/onboarding/user', {
         method: 'POST',
-        body: JSON.stringify(f),
+        body: JSON.stringify({
+          first_name: f.first_name.trim(),
+          last_name: f.last_name.trim(),
+          email: cleanEmail,
+          ...(password ? { password } : {}),
+        }),
       });
-      localStorage.setItem('draft_onboard_user', JSON.stringify(f));
+      localStorage.setItem('draft_onboard_user', JSON.stringify({ ...f, email: cleanEmail }));
       nav('/onboarding/company');
     } catch (e) {
       setError(e.message);
@@ -686,11 +710,37 @@ function UserInfo() {
   return (
     <Onboard active={1}>
       <h1>اطلاعات کاربری</h1>
-      <p>اطلاعات پایه حساب خود را وارد کنید.</p>
+      <p>ایمیل و رمز عبور زیر برای ورود مستقیم با پسورد به پنل ERP اختصاصی شما استفاده می‌شود.</p>
       <div className="form-grid">
         <Field label="نام" value={f.first_name} set={v => handleChange('first_name', v)} />
         <Field label="نام خانوادگی" value={f.last_name} set={v => handleChange('last_name', v)} />
-        <Field wide label="ایمیل (اختیاری)" type="email" value={f.email} set={v => handleChange('email', v)} />
+        <Field
+          wide
+          label="ایمیل (الزامی)"
+          type="email"
+          dir="ltr"
+          placeholder="name@company.com"
+          value={f.email}
+          set={v => handleChange('email', v)}
+        />
+        <Field
+          label={hasErpPassword ? 'رمز عبور جدید پنل ERP (اختیاری)' : 'رمز عبور پنل ERP (الزامی)'}
+          type="password"
+          dir="ltr"
+          autoComplete="new-password"
+          placeholder="حداقل ۸ کاراکتر"
+          value={password}
+          set={setPassword}
+        />
+        <Field
+          label="تکرار رمز عبور پنل ERP"
+          type="password"
+          dir="ltr"
+          autoComplete="new-password"
+          placeholder="تکرار رمز عبور"
+          value={confirmPassword}
+          set={setConfirmPassword}
+        />
       </div>
       {error && <div className="alert error">{error}</div>}
       <div className="step-actions">

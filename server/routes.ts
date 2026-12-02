@@ -540,6 +540,7 @@ router.get('/onboarding', authMiddleware, (req: Request, res: Response) => {
     },
     company,
     has_subdomain: Boolean(company?.subdomain),
+    has_erp_password: Boolean(company?.erp_admin_password_enc),
     next_step: user.onboarding_step,
     has_subscription: hasSub,
     trial_subscription: trialSub,
