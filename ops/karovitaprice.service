@@ -1,0 +1,15 @@
+[Unit]
+Description=KaroVitaPrice Cloud ERP (Node.js + React)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/karovitaprice
+EnvironmentFile=-/opt/karovitaprice/.env
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node /opt/karovitaprice/dist/server.cjs
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

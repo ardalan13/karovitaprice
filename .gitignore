@@ -47,6 +47,16 @@ backend/storage/app/backups/*
 *.sql
 *.sql.gz
 data/temp_*
+data/*.json
+data/*.bak
+data/vapid.json
+data/db.json
+data/error_logs.json
+data/vitals_logs.json
+data/db.json.bak
+
+# Deployment & Runtime (generated at deploy time)
+tmp/
 
 # OS Generated Files
 .DS_Store
