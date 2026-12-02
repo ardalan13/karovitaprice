@@ -29,6 +29,8 @@ import {
   Package
 } from 'lucide-react';
 import { api } from '../../services/api';
+import { launchErpSso } from '../../utils/erpSso';
+import { ErpCredentialsModal } from './ErpCredentialsModal';
 import { DEFAULT_MODULES } from '../PricingConfigurator/configuratorData';
 import { getModulePersianTitle } from './SubscriptionDetailsModal';
 import { calculateSubscriptionMonths } from '../../utils/subscriptionPeriod';
@@ -65,6 +67,13 @@ const PERIOD_CONFIG = {
 
 export function SubscriptionRenewView({ subscription, user, onBack, onUpdated }) {
   const nav = useNavigate();
+  const [erpCredsOpen, setErpCredsOpen] = useState(false);
+
+  const handleOpenErpPortal = () => {
+    launchErpSso({
+      onNeedsCredentials: () => setErpCredsOpen(true),
+    });
+  };
 
   if (!subscription || subscription.status === 'cancelled') {
     const isCancelled = subscription?.status === 'cancelled';
@@ -576,12 +585,7 @@ export function SubscriptionRenewView({ subscription, user, onBack, onUpdated })
                 type="button" 
                 className="btn-primary" 
                 style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', padding: '9px 16px' }}
-                onClick={() => {
-                  const url = subscription?.server_instance?.portal_url?.startsWith('http')
-                    ? subscription.server_instance.portal_url
-                    : 'https://erp.karovita.ir';
-                  window.open(url, '_blank', 'noopener,noreferrer');
-                }}
+                onClick={handleOpenErpPortal}
               >
                 <LogIn size={16} />
                 <span>ورود به پرتال اختصاصی ERP کارویتا</span>
@@ -1842,6 +1846,16 @@ export function SubscriptionRenewView({ subscription, user, onBack, onUpdated })
         </div>
       )}
 
+      <ErpCredentialsModal
+        open={erpCredsOpen}
+        initialEmail={user?.email || ''}
+        onClose={() => setErpCredsOpen(false)}
+        onSaved={() => {
+          setErpCredsOpen(false);
+          if (onUpdated) onUpdated();
+          handleOpenErpPortal();
+        }}
+      />
     </div>
   );
 }

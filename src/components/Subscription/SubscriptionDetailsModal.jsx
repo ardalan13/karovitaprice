@@ -22,6 +22,8 @@ import {
   ShoppingCart
 } from 'lucide-react';
 import { api } from '../../services/api';
+import { launchErpSso } from '../../utils/erpSso';
+import { ErpCredentialsModal } from './ErpCredentialsModal';
 import { OnlinePaymentModal } from '../Payments/OnlinePaymentModal';
 import { DEFAULT_MODULES } from '../PricingConfigurator/configuratorData';
 import { calculateSubscriptionMonths } from '../../utils/subscriptionPeriod';
@@ -248,12 +250,16 @@ export function SubscriptionDetailsModal({ subscription, user, onClose, onUpdate
     return Math.ceil(diff / (1000 * 60 * 60 * 24));
   }
 
+  const [erpCredsOpen, setErpCredsOpen] = useState(false);
+
   const portalUrl = subscription?.server_instance?.portal_url?.startsWith('http')
     ? subscription.server_instance.portal_url
     : 'https://erp.karovita.ir';
 
   const handleOpenErpPortal = () => {
-    window.open(portalUrl, '_blank', 'noopener,noreferrer');
+    launchErpSso({
+      onNeedsCredentials: () => setErpCredsOpen(true),
+    });
   };
 
   // Set of IDs already active in this subscription
@@ -1306,6 +1312,15 @@ export function SubscriptionDetailsModal({ subscription, user, onClose, onUpdate
           onSuccess={handlePaymentSuccess}
         />
       )}
+
+      <ErpCredentialsModal
+        open={erpCredsOpen}
+        onClose={() => setErpCredsOpen(false)}
+        onSaved={() => {
+          setErpCredsOpen(false);
+          handleOpenErpPortal();
+        }}
+      />
     </>
   );
 }

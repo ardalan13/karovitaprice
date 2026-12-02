@@ -29,6 +29,8 @@ import { DEFAULT_PRESETS } from './components/PricingConfigurator/configuratorDa
 import { SubscriptionRenewView } from './components/Subscription/SubscriptionRenewView';
 import { SubscriptionResourcesView } from './components/Subscription/SubscriptionResourcesView';
 import { ERPWorkspaceView } from './components/Subscription/ERPWorkspaceView';
+import { ErpCredentialsModal } from './components/Subscription/ErpCredentialsModal';
+import { launchErpSso } from './utils/erpSso';
 import { UserPaymentsView } from './components/Payments/UserPaymentsView';
 import { ERPAdminPricingManagement } from './components/Admin/ERPAdminPricingManagement';
 import { AdminUsersManagement } from './components/Admin/AdminUsersManagement';
@@ -1532,6 +1534,14 @@ function Dashboard() {
   const [pendingCount, setPendingCount] = useState(0);
 
   const [paymentAlert, setPaymentAlert] = useState(null);
+  const [erpCredsOpen, setErpCredsOpen] = useState(false);
+
+  const handleEnterErp = () => {
+    launchErpSso({
+      onNeedsCredentials: () => setErpCredsOpen(true),
+      onError: msg => setPaymentAlert({ type: 'error', message: msg }),
+    });
+  };
 
   const refreshData = () => {
     const token = getAuthToken();
@@ -2071,6 +2081,7 @@ function Dashboard() {
                 setTab('renew');
               }}
               onBuyNew={() => nav('/plans')}
+              onEnterErp={handleEnterErp}
             />
           </Panel>
         </>
@@ -2106,6 +2117,16 @@ function Dashboard() {
           onUpdateUser={u => setD({ ...d, user: u })} 
         />
       )}
+      <ErpCredentialsModal
+        open={erpCredsOpen}
+        initialEmail={currentUser?.email || ''}
+        onClose={() => setErpCredsOpen(false)}
+        onSaved={() => {
+          setErpCredsOpen(false);
+          refreshData();
+          handleEnterErp();
+        }}
+      />
     </Shell>
   );
 }
@@ -2120,7 +2141,7 @@ function getRemainingDaysText(expiresAt, status) {
   return `${days} روز تا انقضا`;
 }
 
-function Subscriptions({ data, onOpenDetails, onBuyNew }) {
+function Subscriptions({ data, onOpenDetails, onBuyNew, onEnterErp }) {
   const nav = useNavigate();
   const list = Array.isArray(data) ? data : [];
   return (
@@ -2214,12 +2235,7 @@ function Subscriptions({ data, onOpenDetails, onBuyNew }) {
                 <button 
                   type="button" 
                   className="btn-sub-enter-portal"
-                  onClick={() => {
-                    const url = d?.company?.subdomain
-                      ? `https://${d.company.subdomain}.erp.karovita.ir`
-                      : (activeSub?.server_instance?.portal_url?.startsWith('http') ? activeSub.server_instance.portal_url : 'https://erp.karovita.ir');
-                    window.open(url, '_blank', 'noopener,noreferrer');
-                  }}
+                  onClick={() => (onEnterErp ? onEnterErp(x) : null)}
                 >
                   <LogIn size={15} />
                   <span>ورود به پنل شخصی ERP</span>

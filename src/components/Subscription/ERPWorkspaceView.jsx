@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { 
   ArrowRight, 
   ExternalLink, 
@@ -15,8 +15,11 @@ import {
   Calendar,
   CreditCard
 } from 'lucide-react';
+import { launchErpSso } from '../../utils/erpSso';
+import { ErpCredentialsModal } from './ErpCredentialsModal';
 
 export function ERPWorkspaceView({ subscription, user, onBackToDashboard }) {
+  const [erpCredsOpen, setErpCredsOpen] = useState(false);
   if (!subscription) return null;
 
   const portalUrl = subscription?.server_instance?.portal_url?.startsWith('http')
@@ -51,7 +54,9 @@ export function ERPWorkspaceView({ subscription, user, onBackToDashboard }) {
   }
 
   const handleOpenErpPortal = () => {
-    window.open(portalUrl, '_blank', 'noopener,noreferrer');
+    launchErpSso({
+      onNeedsCredentials: () => setErpCredsOpen(true),
+    });
   };
 
   return (
@@ -225,6 +230,15 @@ export function ERPWorkspaceView({ subscription, user, onBackToDashboard }) {
           ))}
         </div>
       </div>
+      <ErpCredentialsModal
+        open={erpCredsOpen}
+        initialEmail={user?.email || ''}
+        onClose={() => setErpCredsOpen(false)}
+        onSaved={() => {
+          setErpCredsOpen(false);
+          handleOpenErpPortal();
+        }}
+      />
     </div>
   );
 }
