@@ -33,8 +33,6 @@ import { DEFAULT_MODULES } from '../PricingConfigurator/configuratorData';
 import { getModulePersianTitle } from './SubscriptionDetailsModal';
 import { calculateSubscriptionMonths } from '../../utils/subscriptionPeriod';
 
-const ERP_PORTAL_URL = 'https://crm.karovita.ir';
-
 const PERIOD_CONFIG = {
   '3_months': {
     id: '3_months',
@@ -578,7 +576,12 @@ export function SubscriptionRenewView({ subscription, user, onBack, onUpdated })
                 type="button" 
                 className="btn-primary" 
                 style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', padding: '9px 16px' }}
-                onClick={() => window.open(ERP_PORTAL_URL, '_blank', 'noopener,noreferrer')}
+                onClick={() => {
+                  const url = subscription?.server_instance?.portal_url?.startsWith('http')
+                    ? subscription.server_instance.portal_url
+                    : 'https://erp.karovita.ir';
+                  window.open(url, '_blank', 'noopener,noreferrer');
+                }}
               >
                 <LogIn size={16} />
                 <span>ورود به پرتال اختصاصی ERP کارویتا</span>

@@ -1,6 +1,7 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { db, User } from './db';
+import { triggerProvisionForUser } from './odooProvisioner';
 import {
   otpRequestLimiter,
   otpVerifyLimiter,
@@ -299,6 +300,7 @@ router.post('/auth/otp/verify', otpVerifyLimiter, (req: Request, res: Response) 
 
   const token = jwt.sign({ sub: user.id }, JWT_SECRET, { expiresIn: '30d' });
   const hasSub = db.subscriptions.some(s => s.user_id === user!.id && s.status === 'active' && (!s.expires_at || new Date(s.expires_at) > new Date()));
+  const hasSubdomain = Boolean(db.getCompanyByUserId(user.id)?.subdomain);
 
   const cookieExpireDays = 30;
   const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
@@ -324,9 +326,11 @@ router.post('/auth/otp/verify', otpVerifyLimiter, (req: Request, res: Response) 
     token: token,
     token_type: 'Bearer',
     expires_in: 3600 * 24 * cookieExpireDays,
+    has_subdomain: hasSubdomain,
     user: {
       ...user,
       has_subscription: hasSub,
+      has_subdomain: hasSubdomain,
     },
   });
 });
@@ -342,6 +346,119 @@ router.post('/auth/logout', (_req: Request, res: Response) => {
 // -------------------------------------------------------------
 // Onboarding & Profile Routes
 // -------------------------------------------------------------
+const RESERVED_SUBDOMAINS = new Set([
+  'www', 'app', 'erp', 'api', 'admin', 'mail', 'crm', 'root', 'karovita',
+  'odoo', 'postgres', 'support', 'billing', 'test', 'demo', 'static',
+  'assets', 'cdn', 'file', 'files', 'ns1', 'ns2', 'smtp', 'imap', 'ftp',
+]);
+
+function validateSubdomainInput(raw: string): { valid: boolean; clean: string; message?: string } {
+  const clean = String(raw || '').trim().toLowerCase();
+  if (clean.length < 3 || clean.length > 32) {
+    return { valid: false, clean, message: 'نام دامنه باید بین ۳ تا ۳۲ کاراکتر باشد.' };
+  }
+  if (!/^[a-z0-9][a-z0-9-]{1,30}[a-z0-9]$/.test(clean) || clean.includes('--')) {
+    return { valid: false, clean, message: 'فقط حروف انگلیسی کوچک، اعداد و خط تیره (-) مجاز است و نباید با خط تیره شروع یا تمام شود.' };
+  }
+  if (RESERVED_SUBDOMAINS.has(clean)) {
+    return { valid: false, clean, message: 'این نام دامنه رزرو شده است. لطفاً نام دیگری انتخاب کنید.' };
+  }
+  return { valid: true, clean };
+}
+
+router.get('/internal/caddy-check', (req: Request, res: Response) => {
+  const domain = String(req.query.domain || '').trim().toLowerCase();
+  const match = domain.match(/^([a-z0-9-]+)\.erp\.karovita\.ir$/);
+  if (!match) {
+    return res.status(404).send('not allowed');
+  }
+  const sub = match[1];
+  if (sub === 'karovita' || db.getCompanyBySubdomain(sub)) {
+    return res.status(200).send('ok');
+  }
+  return res.status(404).send('unknown tenant');
+});
+
+router.get('/onboarding/domain/check', authMiddleware, (req: Request, res: Response) => {
+  const user = (req as any).user as User;
+  const check = validateSubdomainInput(String(req.query.subdomain || ''));
+  if (!check.valid) {
+    return res.json({ available: false, subdomain: check.clean, message: check.message });
+  }
+  const available = db.isSubdomainAvailable(check.clean, user.id);
+  return res.json({
+    available,
+    subdomain: check.clean,
+    full_domain: `${check.clean}.erp.karovita.ir`,
+    message: available ? 'این دامنه آزاد است و قابل ثبت می‌باشد.' : 'این دامنه قبلاً ثبت شده است. لطفاً نام دیگری انتخاب کنید.',
+  });
+});
+
+router.post('/onboarding/domain', authMiddleware, (req: Request, res: Response) => {
+  const user = (req as any).user as User;
+  const check = validateSubdomainInput(String(req.body.subdomain || ''));
+  if (!check.valid) {
+    return res.status(422).json({ message: check.message });
+  }
+  if (!db.isSubdomainAvailable(check.clean, user.id)) {
+    return res.status(409).json({ message: 'این دامنه قبلاً ثبت شده است. لطفاً نام دیگری انتخاب کنید.' });
+  }
+
+  const existingCompany = db.getCompanyByUserId(user.id);
+  const erpUrl = `https://${check.clean}.erp.karovita.ir`;
+  if (existingCompany) {
+    existingCompany.subdomain = check.clean;
+    existingCompany.erp_url = erpUrl;
+    existingCompany.erp_db = check.clean;
+    existingCompany.updated_at = new Date().toISOString();
+    db.save();
+  } else {
+    db.upsertCompany(user.id, '', '', 1, {
+      subdomain: check.clean,
+      erp_url: erpUrl,
+      erp_db: check.clean,
+      erp_status: 'pending',
+    });
+  }
+
+  return res.json({
+    message: 'دامنه اختصاصی با موفقیت ثبت شد.',
+    subdomain: check.clean,
+    full_domain: `${check.clean}.erp.karovita.ir`,
+    erp_url: erpUrl,
+  });
+});
+
+router.get('/erp/status', authMiddleware, (req: Request, res: Response) => {
+  const user = (req as any).user as User;
+  const company = db.getCompanyByUserId(user.id);
+  const subdomain = company?.subdomain || null;
+  return res.json({
+    subdomain,
+    erp_status: company?.erp_status || 'pending',
+    erp_url: company?.erp_url || (subdomain ? `https://${subdomain}.erp.karovita.ir` : 'https://erp.karovita.ir'),
+    erp_db: company?.erp_db || subdomain,
+    erp_admin_login: company?.erp_admin_login || user.email || `${user.mobile}@karovita.ir`,
+    erp_provision_error: company?.erp_provision_error || null,
+  });
+});
+
+router.post('/erp/retry-provision', authMiddleware, (req: Request, res: Response) => {
+  const user = (req as any).user as User;
+  const company = db.getCompanyByUserId(user.id);
+  if (!company?.subdomain) {
+    return res.status(422).json({ message: 'ابتدا دامنه اختصاصی خود را انتخاب کنید.' });
+  }
+  const activeSub = db.subscriptions.find(
+    s => s.user_id === user.id && s.status === 'active' && (!s.expires_at || new Date(s.expires_at) > new Date())
+  );
+  if (!activeSub) {
+    return res.status(403).json({ message: 'برای راه‌اندازی ERP ابتدا اشتراک یا دوره آزمایشی فعال کنید.' });
+  }
+  triggerProvisionForUser(user.id, activeSub.module_ids || []);
+  return res.json({ message: 'راه‌اندازی مجدد پنل ERP در صف اجرا قرار گرفت.', erp_status: 'provisioning' });
+});
+
 router.get('/onboarding', authMiddleware, (req: Request, res: Response) => {
   const user = (req as any).user as User;
   const company = db.getCompanyByUserId(user.id) || null;
@@ -353,6 +470,7 @@ router.get('/onboarding', authMiddleware, (req: Request, res: Response) => {
       has_subscription: hasSub,
     },
     company,
+    has_subdomain: Boolean(company?.subdomain),
     next_step: user.onboarding_step,
     has_subscription: hasSub,
     trial_subscription: trialSub,
@@ -630,6 +748,11 @@ router.post('/trial', authMiddleware, (req: Request, res: Response) => {
     db.save();
   }
 
+  const trialCompany = db.getCompanyByUserId(user.id);
+  if (trialCompany?.subdomain) {
+    triggerProvisionForUser(user.id, selectedModuleIds);
+  }
+
   return res.status(201).json({ message: 'دوره آزمایشی ۵ روزه کارویتا برای شما فعال شد.' });
 });
 
@@ -750,6 +873,10 @@ router.post('/orders', authMiddleware, orderCreationLimiter, async (req: Request
     if (!user.onboarding_completed_at) {
       user.onboarding_completed_at = new Date().toISOString();
       user.onboarding_step = 3;
+    }
+    const freeTenantCompany = db.getCompanyByUserId(user.id);
+    if (freeTenantCompany?.subdomain) {
+      triggerProvisionForUser(user.id, order.module_ids || []);
     }
     // Send automated Proforma/Invoice SMS notification
     const clientOrigin = `${req.protocol}://${req.get('host') || 'localhost:3000'}`;
@@ -893,6 +1020,11 @@ const handleCallback = async (req: Request, res: Response) => {
 
       db.save();
 
+      const paidTenantCompany = db.getCompanyByUserId(tx.user_id);
+      if (paidTenantCompany?.subdomain) {
+        triggerProvisionForUser(tx.user_id, order.module_ids || []);
+      }
+
       // Log financial audit event
       logFinancialEvent(req, {
         actionType: 'ZIBAL_ONLINE_PAYMENT_VERIFIED',
@@ -999,8 +1131,8 @@ router.get('/dashboard', authMiddleware, (req: Request, res: Response) => {
         price: pkg?.price || order?.amount || 0,
         usage_percent: s.usage_limit ? Math.round((s.usage_used / s.usage_limit) * 100) : 0,
         server_instance: {
-          subdomain: `${safeCompanySlug}-${user.id}.karovita.ir`,
-          portal_url: `/workspace/${s.id}`,
+          subdomain: company?.subdomain ? `${company.subdomain}.erp.karovita.ir` : `${safeCompanySlug}-${user.id}.karovita.ir`,
+          portal_url: company?.subdomain ? `https://${company.subdomain}.erp.karovita.ir` : `/workspace/${s.id}`,
           status: isSubActive ? 'online' : 'paused',
           ssl: true,
           database: 'PostgreSQL 16 Enterprise (اختصاصی)',

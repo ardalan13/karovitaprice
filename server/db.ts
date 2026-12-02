@@ -38,6 +38,12 @@ export interface Company {
   city?: string;
   address?: string;
   phone?: string;
+  subdomain?: string;
+  erp_status?: 'pending' | 'provisioning' | 'active' | 'failed';
+  erp_url?: string;
+  erp_db?: string;
+  erp_admin_login?: string;
+  erp_provision_error?: string;
   status?: string;
   is_active?: boolean;
   created_at: string;
@@ -1251,6 +1257,18 @@ class Database {
     return this.companies.find(c => c.user_id === userId);
   }
 
+  getCompanyBySubdomain(subdomain: string): Company | undefined {
+    const clean = String(subdomain || '').trim().toLowerCase();
+    if (!clean) return undefined;
+    return this.companies.find(c => !c.deleted_at && (c.subdomain || '').toLowerCase() === clean);
+  }
+
+  isSubdomainAvailable(subdomain: string, excludeUserId?: number): boolean {
+    const existing = this.getCompanyBySubdomain(subdomain);
+    if (!existing) return true;
+    return excludeUserId !== undefined && existing.user_id === excludeUserId;
+  }
+
   upsertCompany(userId: number, name: string, industry: string, employee_count: number, extraFields?: Partial<Company>): Company {
     let company = this.getCompanyByUserId(userId);
     if (company) {
@@ -1266,6 +1284,12 @@ class Database {
         if (extraFields.city !== undefined) company.city = extraFields.city;
         if (extraFields.address !== undefined) company.address = extraFields.address;
         if (extraFields.phone !== undefined) company.phone = extraFields.phone;
+        if (extraFields.subdomain !== undefined) company.subdomain = extraFields.subdomain;
+        if (extraFields.erp_status !== undefined) company.erp_status = extraFields.erp_status;
+        if (extraFields.erp_url !== undefined) company.erp_url = extraFields.erp_url;
+        if (extraFields.erp_db !== undefined) company.erp_db = extraFields.erp_db;
+        if (extraFields.erp_admin_login !== undefined) company.erp_admin_login = extraFields.erp_admin_login;
+        if (extraFields.erp_provision_error !== undefined) company.erp_provision_error = extraFields.erp_provision_error;
       }
       company.updated_at = new Date().toISOString();
     } else {
@@ -1283,6 +1307,11 @@ class Database {
         city: extraFields?.city,
         address: extraFields?.address,
         phone: extraFields?.phone,
+        subdomain: extraFields?.subdomain,
+        erp_status: extraFields?.erp_status,
+        erp_url: extraFields?.erp_url,
+        erp_db: extraFields?.erp_db,
+        erp_admin_login: extraFields?.erp_admin_login,
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       };

@@ -75,7 +75,7 @@ function Logo() {
 function Steps({ active }) {
   return (
     <div className="steps">
-      {['ورود', 'اطلاعات کاربری', 'مشخصات شرکت', 'انتخاب اشتراک'].map((x, i) => (
+      {['دامنه', 'اطلاعات کاربری', 'مشخصات شرکت', 'انتخاب اشتراک'].map((x, i) => (
         <div className={i <= active ? 'done' : ''} key={x}>
           <i>{i + 1}</i>
           <span>{x}</span>
@@ -219,6 +219,7 @@ function Auth({ defaultIntent }) {
         return nav('/dashboard');
       }
 
+      if (!r.has_subdomain && !r.user?.has_subdomain) return nav('/onboarding/domain');
       if (Number(r.user.onboarding_step) < 2) return nav('/onboarding/user');
       if (Number(r.user.onboarding_step) < 3) return nav('/onboarding/company');
 
@@ -460,6 +461,166 @@ function Onboard({ active, children }) {
   );
 }
 
+function DomainSetup() {
+  const nav = useNavigate();
+  const [subdomain, setSubdomain] = useState(() => localStorage.getItem('draft_onboard_domain') || '');
+  const [status, setStatus] = useState({ state: 'idle', message: '' });
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    api('/onboarding')
+      .then(r => {
+        if (r?.company?.subdomain) {
+          setSubdomain(prev => prev || r.company.subdomain);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    const clean = subdomain.trim().toLowerCase();
+    if (!clean) {
+      setStatus({ state: 'idle', message: '' });
+      return;
+    }
+    if (clean.length < 3 || clean.length > 32 || !/^[a-z0-9][a-z0-9-]{1,30}[a-z0-9]$/.test(clean) || clean.includes('--')) {
+      setStatus({ state: 'invalid', message: 'دامنه باید ۳ تا ۳۲ کاراکتر و شامل حروف انگلیسی کوچک، اعداد و خط تیره (-) باشد.' });
+      return;
+    }
+    setStatus({ state: 'checking', message: 'در حال بررسی آزاد بودن دامنه…' });
+    const t = setTimeout(() => {
+      api(`/onboarding/domain/check?subdomain=${encodeURIComponent(clean)}`)
+        .then(r => {
+          setStatus({
+            state: r.available ? 'available' : 'taken',
+            message: r.message || (r.available ? 'این دامنه آزاد است.' : 'این دامنه قبلاً ثبت شده است.'),
+          });
+        })
+        .catch(() => setStatus({ state: 'idle', message: '' }));
+    }, 350);
+    return () => clearTimeout(t);
+  }, [subdomain]);
+
+  const handleInput = (raw) => {
+    const val = raw.toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 32);
+    setSubdomain(val);
+    localStorage.setItem('draft_onboard_domain', val);
+    if (error) setError('');
+  };
+
+  async function submit() {
+    const clean = subdomain.trim().toLowerCase();
+    if (!clean || clean.length < 3) {
+      return setError('نام دامنه باید حداقل ۳ کاراکتر باشد.');
+    }
+    try {
+      setLoading(true);
+      setError('');
+      await api('/onboarding/domain', {
+        method: 'POST',
+        body: JSON.stringify({ subdomain: clean }),
+      });
+      localStorage.setItem('draft_onboard_domain', clean);
+      nav('/onboarding/user');
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <Onboard active={0}>
+      <h1>انتخاب دامنه اختصاصی</h1>
+      <p>آدرس پنل ERP اختصاصی شرکت شما به این صورت ساخته می‌شود.</p>
+      <div style={{ marginTop: 18, marginBottom: 12 }}>
+        <label style={{ display: 'block', fontWeight: 700, fontSize: 14, color: '#1e293b', marginBottom: 8 }}>
+          نام دامنه دلخواه
+        </label>
+        <div
+          dir="ltr"
+          style={{
+            display: 'flex',
+            alignItems: 'stretch',
+            border: `1.5px solid ${status.state === 'available' ? '#16a34a' : (status.state === 'taken' || status.state === 'invalid') ? '#dc2626' : '#cbd5e1'}`,
+            borderRadius: 12,
+            overflow: 'hidden',
+            background: '#ffffff',
+            boxShadow: '0 1px 3px rgba(15, 23, 42, 0.05)',
+          }}
+        >
+          <input
+            type="text"
+            value={subdomain}
+            onChange={e => handleInput(e.target.value)}
+            placeholder="my-company"
+            autoFocus
+            style={{
+              flex: 1,
+              border: 'none',
+              outline: 'none',
+              padding: '13px 14px',
+              fontSize: 15,
+              fontWeight: 600,
+              color: '#0f172a',
+              background: 'transparent',
+              minWidth: 0,
+            }}
+          />
+          <span
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              padding: '0 14px',
+              background: '#f3e8ff',
+              color: '#6d28d9',
+              fontWeight: 700,
+              fontSize: 14,
+              borderLeft: '1px solid #e9d5ff',
+              whiteSpace: 'nowrap',
+              userSelect: 'none',
+            }}
+          >
+            .erp.karovita.ir
+          </span>
+        </div>
+        <div style={{ marginTop: 8, fontSize: 12.5, color: '#64748b', lineHeight: 1.6 }}>
+          دامنه باید بین ۳ تا ۳۲ کاراکتر و شامل حروف انگلیسی، اعداد و خط تیره (-) باشد.
+        </div>
+        {status.message && (
+          <div
+            style={{
+              marginTop: 8,
+              fontSize: 12.5,
+              fontWeight: 600,
+              color: status.state === 'available' ? '#15803d' : status.state === 'checking' ? '#0369a1' : '#dc2626',
+            }}
+          >
+            {status.message}
+          </div>
+        )}
+      </div>
+      {error && <div className="alert error">{error}</div>}
+      <div className="step-actions">
+        <button type="button" className="btn-secondary" onClick={() => nav('/auth')} disabled={loading}>
+          <ArrowRight size={18} />
+          <span>قبلی</span>
+        </button>
+        <button
+          type="button"
+          className="btn-primary"
+          onClick={submit}
+          disabled={loading || status.state === 'taken' || status.state === 'invalid'}
+        >
+          <span>{loading ? 'در حال ثبت…' : 'بعدی'}</span>
+          <ArrowLeft size={18} />
+        </button>
+      </div>
+    </Onboard>
+  );
+}
+
 function UserInfo() {
   const nav = useNavigate();
   const [f, setF] = useState(() => {
@@ -519,7 +680,7 @@ function UserInfo() {
 
   function goBack() {
     localStorage.setItem('draft_onboard_user', JSON.stringify(f));
-    nav('/auth');
+    nav('/onboarding/domain');
   }
 
   return (
@@ -2003,7 +2164,12 @@ function Subscriptions({ data, onOpenDetails, onBuyNew }) {
                 <button 
                   type="button" 
                   className="btn-sub-enter-portal"
-                  onClick={() => window.open('https://crm.karovita.ir', '_blank', 'noopener,noreferrer')}
+                  onClick={() => {
+                    const url = d?.company?.subdomain
+                      ? `https://${d.company.subdomain}.erp.karovita.ir`
+                      : (activeSub?.server_instance?.portal_url?.startsWith('http') ? activeSub.server_instance.portal_url : 'https://erp.karovita.ir');
+                    window.open(url, '_blank', 'noopener,noreferrer');
+                  }}
                 >
                   <LogIn size={15} />
                   <span>ورود به پنل شخصی ERP</span>
@@ -2482,6 +2648,7 @@ function App() {
         <Route path="/trial" element={<Auth defaultIntent="trial" />} />
         <Route path="/free-trial" element={<Auth defaultIntent="trial" />} />
         <Route path="/auth" element={<Auth />} />
+        <Route path="/onboarding/domain" element={<Guard><DomainSetup /></Guard>} />
         <Route path="/onboarding/user" element={<Guard><UserInfo /></Guard>} />
         <Route path="/onboarding/company" element={<Guard><Company /></Guard>} />
         <Route path="/plans" element={<Guard><Plans /></Guard>} />

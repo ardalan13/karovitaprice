@@ -1,0 +1,247 @@
+import fs from 'fs';
+import crypto from 'crypto';
+import { db } from './db';
+
+const ODOO_URL = (process.env.ODOO_URL || 'http://127.0.0.1:8069').replace(/\/+$/, '');
+const ODOO_BASE_DOMAIN = process.env.ODOO_BASE_DOMAIN || 'erp.karovita.ir';
+const ODOO_CONF_PATH = process.env.ODOO_CONF_PATH || '/opt/odoo/config/odoo.conf';
+
+const activeProvisions = new Set<number>();
+
+// Map KaroVita configurator module IDs to Odoo 20 Enterprise technical module names
+const MODULE_MAP: Record<string, string[]> = {
+  account: ['account'],
+  activities: ['mail', 'calendar'],
+  ai_assistant: ['ai'],
+  calendar: ['calendar'],
+  contacts: ['contacts'],
+  crm: ['crm'],
+  helpdesk: ['helpdesk'],
+  hr: ['hr'],
+  hr_attendance: ['hr_attendance'],
+  hr_holidays: ['hr_holidays'],
+  hr_payroll: ['hr_payroll'],
+  hr_recruitment: ['hr_recruitment'],
+  hr_timesheet: ['hr_timesheet'],
+  im_livechat: ['im_livechat'],
+  knowledge: ['knowledge'],
+  loyalty: ['loyalty'],
+  mail: ['mail'],
+  mass_mailing_sms: ['mass_mailing_sms'],
+  project: ['project'],
+  sale: ['sale'],
+  stock: ['stock'],
+  survey: ['survey'],
+  survey_feedback: ['survey'],
+};
+
+export function mapModulesToOdoo(moduleIds: string[]): string[] {
+  const out = new Set<string>(['base', 'web']);
+  for (const id of moduleIds || []) {
+    const mapped = MODULE_MAP[id];
+    if (mapped) {
+      mapped.forEach(m => out.add(m));
+    }
+  }
+  return Array.from(out);
+}
+
+function getMasterPassword(): string {
+  if (process.env.ODOO_MASTER_PASSWORD) {
+    return process.env.ODOO_MASTER_PASSWORD.trim();
+  }
+  try {
+    if (fs.existsSync(ODOO_CONF_PATH)) {
+      const text = fs.readFileSync(ODOO_CONF_PATH, 'utf-8');
+      const match = text.match(/^\s*admin_passwd\s*=\s*(.+)\s*$/m);
+      if (match && match[1]) {
+        return match[1].trim();
+      }
+    }
+  } catch {
+    // ignore fs read errors when running outside VPS
+  }
+  return '';
+}
+
+async function listOdooDatabases(): Promise<string[]> {
+  const resp = await fetch(`${ODOO_URL}/jsonrpc`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      method: 'call',
+      params: { service: 'db', method: 'list', args: [] },
+      id: 1,
+    }),
+  });
+  if (!resp.ok) {
+    throw new Error(`Odoo db.list failed (${resp.status})`);
+  }
+  const data: any = await resp.json();
+  if (data.error) {
+    throw new Error(data.error?.data?.message || data.error?.message || 'Odoo db.list error');
+  }
+  return Array.isArray(data.result) ? data.result : [];
+}
+
+async function createOdooDatabase(params: {
+  masterPwd: string;
+  dbName: string;
+  adminLogin: string;
+  adminPassword: string;
+  phone?: string;
+}) {
+  const body = new URLSearchParams({
+    master_pwd: params.masterPwd,
+    name: params.dbName,
+    lang: 'fa_IR',
+    password: params.adminPassword,
+    login: params.adminLogin,
+    country_code: 'IR',
+    phone: params.phone || '',
+    demo: 'false',
+  });
+
+  const resp = await fetch(`${ODOO_URL}/web/database/create`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: body.toString(),
+    redirect: 'manual',
+  });
+
+  if (resp.status !== 303 && resp.status !== 302 && resp.status !== 200) {
+    const errText = (await resp.text()).slice(0, 300);
+    throw new Error(`Odoo database create failed (${resp.status}): ${errText}`);
+  }
+}
+
+async function authenticateOdoo(dbName: string, login: string, password: string): Promise<{ cookie: string; uid: number }> {
+  const resp = await fetch(`${ODOO_URL}/web/session/authenticate`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Host: `${dbName}.${ODOO_BASE_DOMAIN}`,
+    },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      method: 'call',
+      params: { db: dbName, login, password },
+      id: 2,
+    }),
+  });
+  const data: any = await resp.json();
+  if (data.error || !data.result?.uid) {
+    throw new Error(data.error?.data?.message || 'Odoo session authentication failed');
+  }
+  const setCookie = resp.headers.get('set-cookie') || '';
+  const sessionMatch = setCookie.match(/session_id=[^;]+/);
+  return {
+    cookie: sessionMatch ? sessionMatch[0] : '',
+    uid: data.result.uid,
+  };
+}
+
+async function callOdooKw(dbName: string, cookie: string, model: string, method: string, args: any[], kwargs: Record<string, any> = {}) {
+  const resp = await fetch(`${ODOO_URL}/web/dataset/call_kw/${model}/${method}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Host: `${dbName}.${ODOO_BASE_DOMAIN}`,
+      ...(cookie ? { Cookie: cookie } : {}),
+    },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      method: 'call',
+      params: { model, method, args, kwargs },
+      id: Date.now(),
+    }),
+  });
+  const data: any = await resp.json();
+  if (data.error) {
+    throw new Error(data.error?.data?.message || data.error?.message || `Odoo ${model}.${method} error`);
+  }
+  return data.result;
+}
+
+export async function provisionOdooTenant(userId: number, moduleIds: string[]): Promise<void> {
+  if (activeProvisions.has(userId)) return;
+  activeProvisions.add(userId);
+
+  try {
+    const user = db.getUserById(userId);
+    const company = db.getCompanyByUserId(userId);
+    if (!user || !company || !company.subdomain) {
+      return;
+    }
+
+    const dbName = company.subdomain.toLowerCase();
+    const erpUrl = `https://${dbName}.${ODOO_BASE_DOMAIN}`;
+    const adminLogin = (user.email || `${user.mobile}@karovita.ir`).trim();
+
+    company.erp_status = 'provisioning';
+    company.erp_db = dbName;
+    company.erp_url = erpUrl;
+    company.erp_admin_login = adminLogin;
+    company.erp_provision_error = undefined;
+    db.save();
+
+    const masterPwd = getMasterPassword();
+    if (!masterPwd) {
+      throw new Error('ODOO_MASTER_PASSWORD not configured on host');
+    }
+
+    const existingDbs = await listOdooDatabases();
+    let adminPassword = '';
+
+    if (!existingDbs.includes(dbName)) {
+      adminPassword = `Kv@${crypto.randomBytes(6).toString('hex')}!`;
+      await createOdooDatabase({
+        masterPwd,
+        dbName,
+        adminLogin,
+        adminPassword,
+        phone: user.mobile,
+      });
+    }
+
+    const odooModules = mapModulesToOdoo(moduleIds).filter(m => m !== 'base' && m !== 'web');
+    if (odooModules.length > 0 && adminPassword) {
+      const session = await authenticateOdoo(dbName, adminLogin, adminPassword);
+      const found: Array<{ id: number; name: string; state: string }> = await callOdooKw(
+        dbName,
+        session.cookie,
+        'ir.module.module',
+        'search_read',
+        [[['name', 'in', odooModules], ['state', 'in', ['uninstalled', 'to install']]]],
+        { fields: ['id', 'name', 'state'] }
+      );
+      const idsToInstall = found.map(m => m.id);
+      if (idsToInstall.length > 0) {
+        await callOdooKw(dbName, session.cookie, 'ir.module.module', 'button_immediate_install', [idsToInstall]);
+      }
+    }
+
+    company.erp_status = 'active';
+    company.erp_provision_error = undefined;
+    db.save();
+  } catch (err: any) {
+    const company = db.getCompanyByUserId(userId);
+    if (company) {
+      company.erp_status = 'failed';
+      company.erp_provision_error = err?.message || 'Provisioning failed';
+      db.save();
+    }
+    console.error('[OdooProvisioner] Error for user', userId, err?.message || err);
+  } finally {
+    activeProvisions.delete(userId);
+  }
+}
+
+export function triggerProvisionForUser(userId: number, moduleIds: string[]): void {
+  setImmediate(() => {
+    provisionOdooTenant(userId, moduleIds).catch(err => {
+      console.error('[OdooProvisioner] Unhandled background error:', err);
+    });
+  });
+}

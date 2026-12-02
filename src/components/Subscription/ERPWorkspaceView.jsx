@@ -16,10 +16,12 @@ import {
   CreditCard
 } from 'lucide-react';
 
-const ERP_PORTAL_URL = 'https://crm.karovita.ir';
-
 export function ERPWorkspaceView({ subscription, user, onBackToDashboard }) {
   if (!subscription) return null;
+
+  const portalUrl = subscription?.server_instance?.portal_url?.startsWith('http')
+    ? subscription.server_instance.portal_url
+    : (user?.subdomain ? `https://${user.subdomain}.erp.karovita.ir` : 'https://erp.karovita.ir');
 
   const isExpired = new Date(subscription.expires_at) < new Date();
   const isTrial = subscription.source === 'trial';
@@ -49,7 +51,7 @@ export function ERPWorkspaceView({ subscription, user, onBackToDashboard }) {
   }
 
   const handleOpenErpPortal = () => {
-    window.open(ERP_PORTAL_URL, '_blank', 'noopener,noreferrer');
+    window.open(portalUrl, '_blank', 'noopener,noreferrer');
   };
 
   return (

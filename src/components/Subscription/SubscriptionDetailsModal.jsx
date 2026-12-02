@@ -26,8 +26,6 @@ import { OnlinePaymentModal } from '../Payments/OnlinePaymentModal';
 import { DEFAULT_MODULES } from '../PricingConfigurator/configuratorData';
 import { calculateSubscriptionMonths } from '../../utils/subscriptionPeriod';
 
-const ERP_PORTAL_URL = 'https://crm.karovita.ir';
-
 export const MODULE_NAMES_FA = {
   accounting: 'حسابداری و مالی',
   account: 'حسابداری و مالی',
@@ -250,8 +248,12 @@ export function SubscriptionDetailsModal({ subscription, user, onClose, onUpdate
     return Math.ceil(diff / (1000 * 60 * 60 * 24));
   }
 
+  const portalUrl = subscription?.server_instance?.portal_url?.startsWith('http')
+    ? subscription.server_instance.portal_url
+    : 'https://erp.karovita.ir';
+
   const handleOpenErpPortal = () => {
-    window.open(ERP_PORTAL_URL, '_blank', 'noopener,noreferrer');
+    window.open(portalUrl, '_blank', 'noopener,noreferrer');
   };
 
   // Set of IDs already active in this subscription
