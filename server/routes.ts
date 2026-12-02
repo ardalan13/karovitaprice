@@ -1,7 +1,12 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { db, User } from './db';
-import { triggerProvisionForUser, getTenantInitialCredentials } from './odooProvisioner';
+import {
+  triggerProvisionForUser,
+  getTenantInitialCredentials,
+  updateOdooUserCredentials,
+  createOdooSessionForUser,
+} from './odooProvisioner';
 import {
   otpRequestLimiter,
   otpVerifyLimiter,
@@ -449,6 +454,64 @@ router.get('/erp/credentials', authMiddleware, async (req: Request, res: Respons
   return res.json(creds);
 });
 
+// ثبت ایمیل و رمز ورود پنل ERP اختصاصی کاربر (ایمیل = نام کاربری ورود)
+router.post('/erp/credentials', authMiddleware, async (req: Request, res: Response) => {
+  const user = (req as any).user as User;
+  const email = String(req.body.email || '').trim().toLowerCase();
+  const password = String(req.body.password || '');
+  const confirm = String(req.body.confirm_password ?? req.body.confirmPassword ?? password);
+
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(422).json({ message: 'ایمیل معتبر برای ورود به پنل ERP الزامی است.' });
+  }
+  if (password.length < 8) {
+    return res.status(422).json({ message: 'رمز عبور پنل ERP باید حداقل ۸ کاراکتر باشد.' });
+  }
+  if (password !== confirm) {
+    return res.status(422).json({ message: 'تکرار رمز عبور مطابقت ندارد.' });
+  }
+
+  try {
+    const result = await updateOdooUserCredentials(user.id, email, password);
+    return res.json({
+      message: 'ایمیل و رمز ورود پنل ERP ثبت شد.',
+      login: email,
+      synced_to_odoo: result.syncedToOdoo,
+    });
+  } catch (err: any) {
+    return res.status(422).json({ message: err?.message || 'ثبت اطلاعات ورود پنل ERP ناموفق بود.' });
+  }
+});
+
+// ورود بدون رمز (SSO) به پنل ERP اختصاصی کاربر با دامنه شخصی خودش
+router.get('/erp/sso-login', authMiddleware, async (req: Request, res: Response) => {
+  const user = (req as any).user as User;
+  try {
+    const result = await createOdooSessionForUser(user.id);
+    if (result.needsCredentials) {
+      return res.status(409).json({
+        code: 'NEEDS_CREDENTIALS',
+        message: 'برای ورود به پنل ERP، ابتدا ایمیل و رمز عبور پنل خود را ثبت کنید.',
+        erp_url: result.erpUrl,
+      });
+    }
+    const isHttps = req.secure || req.headers['x-forwarded-proto'] === 'https';
+    res.cookie('session_id', result.sessionId, {
+      domain: process.env.ERP_COOKIE_DOMAIN || '.karovita.ir',
+      path: '/',
+      maxAge: 1000 * 60 * 60 * 24 * 7,
+      httpOnly: true,
+      secure: isHttps,
+      sameSite: 'lax',
+    });
+    return res.json({ url: result.erpUrl });
+  } catch (err: any) {
+    return res.status(502).json({
+      message: err?.message || 'ورود خودکار به پنل ERP ناموفق بود. لطفاً چند لحظه بعد دوباره تلاش کنید.',
+    });
+  }
+});
+
 router.post('/erp/retry-provision', authMiddleware, (req: Request, res: Response) => {
   const user = (req as any).user as User;
   const company = db.getCompanyByUserId(user.id);
@@ -484,26 +547,41 @@ router.get('/onboarding', authMiddleware, (req: Request, res: Response) => {
   });
 });
 
-router.post('/onboarding/user', authMiddleware, (req: Request, res: Response) => {
+router.post('/onboarding/user', authMiddleware, async (req: Request, res: Response) => {
   const user = (req as any).user as User;
   const first_name = String(req.body.first_name || '').trim();
   const last_name = String(req.body.last_name || '').trim();
-  const email = String(req.body.email || '').trim();
+  const email = String(req.body.email || '').trim().toLowerCase();
+  const password = String(req.body.password || '');
 
   if (first_name.length < 2 || last_name.length < 2) {
     return res.status(422).json({ message: 'نام و نام خانوادگی را کامل وارد کنید.' });
   }
 
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    return res.status(422).json({ message: 'ایمیل معتبر نیست.' });
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(422).json({ message: 'وارد کردن ایمیل معتبر الزامی است.' });
+  }
+
+  const company = db.getCompanyByUserId(user.id);
+  const hasExistingPassword = Boolean(company?.erp_admin_password_enc);
+
+  if (password && password.length < 8) {
+    return res.status(422).json({ message: 'رمز عبور پنل ERP باید حداقل ۸ کاراکتر باشد.' });
+  }
+  if (!password && !hasExistingPassword) {
+    return res.status(422).json({ message: 'ثبت رمز عبور پنل ERP الزامی است.' });
   }
 
   user.first_name = first_name;
   user.last_name = last_name;
-  user.email = email || null;
+  user.email = email;
   user.onboarding_step = Math.max(user.onboarding_step, 2);
   user.updated_at = new Date().toISOString();
   db.save();
+
+  if (password) {
+    await updateOdooUserCredentials(user.id, email, password);
+  }
 
   return res.json({
     message: 'اطلاعات کاربری ذخیره شد.',

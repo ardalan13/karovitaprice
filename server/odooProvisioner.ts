@@ -191,10 +191,12 @@ export async function provisionOdooTenant(userId: number, moduleIds: string[]): 
     }
 
     const exists = await tenantDbExists(dbName);
-    let adminPassword = company.erp_admin_password_enc ? decryptSecret(company.erp_admin_password_enc) || '' : '';
+    const storedPassword = company.erp_admin_password_enc ? decryptSecret(company.erp_admin_password_enc) || '' : '';
+    let adminPassword = storedPassword;
 
     if (!exists) {
-      adminPassword = `Kv@${crypto.randomBytes(6).toString('hex')}!`;
+      // اگر کاربر رمز خودش را از قبل ثبت کرده باشد، همان رمز روی دیتابیس جدید تنظیم میشود
+      adminPassword = storedPassword || `Kv@${crypto.randomBytes(6).toString('hex')}!`;
       await createOdooDatabase({
         masterPwd,
         dbName,
@@ -253,4 +255,90 @@ export async function getTenantInitialCredentials(userId: number): Promise<{ log
   const login = company?.erp_admin_login || user?.email || (user ? `${user.mobile}@karovita.ir` : '');
   const password = company?.erp_admin_password_enc ? decryptSecret(company.erp_admin_password_enc) : null;
   return { login, password };
+}
+
+export async function updateOdooUserCredentials(
+  userId: number,
+  newEmail: string,
+  newPassword: string
+): Promise<{ syncedToOdoo: boolean }> {
+  const user = db.getUserById(userId);
+  if (!user) throw new Error('کاربر یافت نشد.');
+
+  let company = db.getCompanyByUserId(userId);
+  const oldLogin = company?.erp_admin_login || user.email || `${user.mobile}@karovita.ir`;
+  const oldPassword = company?.erp_admin_password_enc ? decryptSecret(company.erp_admin_password_enc) : null;
+
+  user.email = newEmail;
+  user.updated_at = new Date().toISOString();
+
+  const encryptedPwd = encryptSecret(newPassword);
+  if (company) {
+    company.erp_admin_password_enc = encryptedPwd;
+    company.erp_admin_login = newEmail;
+    company.updated_at = new Date().toISOString();
+  } else {
+    company = db.upsertCompany(user.id, '', '', 1, {
+      erp_admin_login: newEmail,
+      erp_admin_password_enc: encryptedPwd,
+      erp_status: 'pending',
+    });
+  }
+  db.save();
+
+  let syncedToOdoo = false;
+  if (company?.subdomain && oldPassword) {
+    const dbName = company.subdomain.toLowerCase();
+    try {
+      const exists = await tenantDbExists(dbName);
+      if (exists) {
+        const session = await authenticateOdoo(dbName, oldLogin, oldPassword);
+        await callOdooKw(
+          dbName,
+          session.cookie,
+          'res.users',
+          'write',
+          [[session.uid], { login: newEmail, email: newEmail, password: newPassword }]
+        );
+        syncedToOdoo = true;
+      }
+    } catch (err: any) {
+      console.error('[OdooCredentialsSync] Error syncing credentials for user', userId, err?.message || err);
+    }
+  }
+
+  return { syncedToOdoo };
+}
+
+export async function createOdooSessionForUser(userId: number): Promise<{
+  needsCredentials?: boolean;
+  sessionId?: string;
+  erpUrl?: string;
+}> {
+  const user = db.getUserById(userId);
+  const company = db.getCompanyByUserId(userId);
+  if (!user || !company?.subdomain) {
+    throw new Error('دامنه اختصاصی برای این حساب ثبت نشده است.');
+  }
+
+  const dbName = company.subdomain.toLowerCase();
+  const erpUrl = `https://${dbName}.${ODOO_BASE_DOMAIN}/web`;
+  const hasEmail = Boolean(user.email && user.email.trim());
+  const password = company.erp_admin_password_enc ? decryptSecret(company.erp_admin_password_enc) : null;
+
+  if (!hasEmail || !password) {
+    return { needsCredentials: true, erpUrl };
+  }
+
+  const login = (company.erp_admin_login || user.email || `${user.mobile}@karovita.ir`).trim();
+  const session = await authenticateOdoo(dbName, login, password);
+  const match = session.cookie.match(/session_id=([^;]+)/);
+  if (!match || !match[1]) {
+    throw new Error('دریافت نشست ورود از سرور ERP ناموفق بود.');
+  }
+
+  return {
+    sessionId: match[1],
+    erpUrl,
+  };
 }
