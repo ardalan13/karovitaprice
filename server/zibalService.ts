@@ -1,5 +1,6 @@
 import { db, Order, User, Transaction } from './db';
 import { logFinancialEvent } from './auditLogger';
+import { recordCommissionForOrder } from './partnerService';
 
 export interface ZibalRequestResult {
   success: boolean;
@@ -179,15 +180,39 @@ export async function initiateZibalPayment(
 }
 
 /**
+ * Hook called after a Zibal payment is verified and the order is marked as paid.
+ * Idempotent: safe to call from both verifyZibalPayment and callback routes.
+ */
+export function processZibalPartnerCommission(
+  order?: Order | null,
+  transaction?: Transaction | null,
+  req?: any
+) {
+  if (!order || order.status !== 'paid') return null;
+  return recordCommissionForOrder(order, transaction || null, req);
+}
+
+/**
  * Verify payment with Zibal (کال‌بک تایید تراکنش شاپرک)
  */
-export async function verifyZibalPayment(trackId: string): Promise<ZibalVerifyResult> {
+export async function verifyZibalPayment(
+  trackId: string,
+  context?: { order?: Order | null; transaction?: Transaction | null; req?: any }
+): Promise<ZibalVerifyResult> {
   const config = getZibalConfig();
   const merchant = (config.merchant || '').trim();
+
+  const resolveOrderContext = () => {
+    const tx = context?.transaction || db.transactions.find(t => t.authority === trackId) || null;
+    const order = context?.order || (tx ? db.orders.find(o => o.id === tx.order_id) || null : null);
+    return { tx, order };
+  };
 
   // Check if simulated
   if (trackId.startsWith('sim-') || trackId.startsWith('sandbox-')) {
     const fakeShaparakRef = 'SHP' + Date.now().toString().slice(-8) + Math.floor(1000 + Math.random() * 9000);
+    const { tx, order } = resolveOrderContext();
+    processZibalPartnerCommission(order, tx, context?.req);
     return {
       success: true,
       resultCode: 100,
@@ -239,6 +264,8 @@ export async function verifyZibalPayment(trackId: string): Promise<ZibalVerifyRe
 
     // result: 100 = success, 201 = previously confirmed
     if (resJson.result === 100 || resJson.result === 201) {
+      const { tx, order } = resolveOrderContext();
+      processZibalPartnerCommission(order, tx, context?.req);
       return {
         success: true,
         resultCode: resJson.result,
