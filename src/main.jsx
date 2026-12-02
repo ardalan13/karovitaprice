@@ -1178,10 +1178,11 @@ const userNav = [
   ['profile', 'تنظیمات حساب', Settings],
 ];
 
-function Shell({ admin = false, tab, setTab, children, name, role }) {
+function Shell({ admin = false, tab, setTab, children, name, role, partnerTag = null }) {
   const [open, setOpen] = useState(false);
   const [badgeCount, setBadgeCount] = useState(0);
   const [pendingPaymentsCount, setPendingPaymentsCount] = useState(0);
+  const [pendingPartnersCount, setPendingPartnersCount] = useState(0);
   const isFetchingRef = useRef(false);
 
   const fetchBadge = () => {
@@ -1199,7 +1200,13 @@ function Shell({ admin = false, tab, setTab, children, name, role }) {
           .catch(() => {})
       : Promise.resolve();
 
-    Promise.allSettled([p1, p2]).finally(() => {
+    const p3 = admin
+      ? api('/admin/partners/pending-count')
+          .then(res => setPendingPartnersCount(res.count ?? 0))
+          .catch(() => {})
+      : Promise.resolve();
+
+    Promise.allSettled([p1, p2, p3]).finally(() => {
       isFetchingRef.current = false;
     });
   };
@@ -1210,11 +1217,13 @@ function Shell({ admin = false, tab, setTab, children, name, role }) {
     window.addEventListener('ticket-updated', fetchBadge);
     window.addEventListener('payment-completed', fetchBadge);
     window.addEventListener('order-updated', fetchBadge);
+    window.addEventListener('partner-updated', fetchBadge);
     return () => {
       clearInterval(timer);
       window.removeEventListener('ticket-updated', fetchBadge);
       window.removeEventListener('payment-completed', fetchBadge);
       window.removeEventListener('order-updated', fetchBadge);
+      window.removeEventListener('partner-updated', fetchBadge);
     };
   }, [admin]);
 
@@ -1261,6 +1270,7 @@ function Shell({ admin = false, tab, setTab, children, name, role }) {
           {nav.map(([id, label, Icon]) => {
             const hasTicketBadge = (id === 'support' || id === 'tickets') && badgeCount > 0;
             const hasPaymentBadge = id === 'payments' && pendingPaymentsCount > 0;
+            const hasPartnerBadge = admin && id === 'partners' && pendingPartnersCount > 0;
             return (
               <button key={id} className={tab === id ? 'active' : ''} onClick={() => { setTab(id); setOpen(false); }}>
                 <Icon />
@@ -1279,6 +1289,15 @@ function Shell({ admin = false, tab, setTab, children, name, role }) {
                     {Number(pendingPaymentsCount).toLocaleString('fa-IR')}
                   </span>
                 )}
+                {hasPartnerBadge && (
+                  <span
+                    className="nav-badge"
+                    style={{ background: '#f59e0b', color: '#ffffff', animation: 'pulse 2s infinite' }}
+                    title={`${Number(pendingPartnersCount).toLocaleString('fa-IR')} درخواست نمایندگی در انتظار تایید`}
+                  >
+                    {Number(pendingPartnersCount).toLocaleString('fa-IR')}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -1293,7 +1312,28 @@ function Shell({ admin = false, tab, setTab, children, name, role }) {
           <button className="menu" onClick={() => setOpen(true)}><Menu /></button>
           <div>
             <b>{admin ? 'پنل مدیریت' : 'پنل کاربری'}</b>
-            <span>{name || 'کارویتا'}</span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <span>{name || 'کارویتا'}</span>
+              {!admin && partnerTag && (
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    padding: '2px 10px',
+                    borderRadius: '999px',
+                    fontSize: '0.75rem',
+                    fontWeight: 700,
+                    background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.16), rgba(5, 150, 105, 0.22))',
+                    color: '#059669',
+                    border: '1px solid rgba(16, 185, 129, 0.35)',
+                  }}
+                >
+                  <Award size={13} />
+                  <span>{partnerTag}</span>
+                </span>
+              )}
+            </span>
           </div>
           <div style={{ marginRight: 'auto', display: 'flex', alignItems: 'center', gap: '12px' }}>
             {(getStoredRole() === 'admin' || getStoredRole() === 'support') && (
@@ -1527,11 +1567,38 @@ function Dashboard() {
   const canRenewSubscription = isExpired || remainingDays <= 30 || isTrial(targetSub) || canRenewEarly;
 
   return (
-    <Shell tab={tab} setTab={setTab} name={currentUser.first_name || 'کاربر'} role={currentUser?.role}>
+    <Shell
+      tab={tab}
+      setTab={setTab}
+      name={currentUser.first_name || 'کاربر'}
+      role={currentUser?.role}
+      partnerTag={currentUser?.is_partner ? (currentUser?.partner_tag || 'نماینده رسمی') : null}
+    >
       {tab !== 'support' && tab !== 'renew' && tab !== 'resources' && (
         <div className="page-head">
           <div>
-            <h1>سلام {currentUser.first_name || 'کاربر عزیز'} 👋</h1>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+              <h1>سلام {currentUser.first_name || 'کاربر عزیز'} 👋</h1>
+              {currentUser?.is_partner && (
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                    padding: '4px 12px',
+                    borderRadius: '999px',
+                    fontSize: '0.8rem',
+                    fontWeight: 700,
+                    background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.16), rgba(5, 150, 105, 0.22))',
+                    color: '#059669',
+                    border: '1px solid rgba(16, 185, 129, 0.35)',
+                  }}
+                >
+                  <Award size={15} />
+                  <span>{currentUser.partner_tag || 'نماینده رسمی'}</span>
+                </span>
+              )}
+            </div>
             <p>وضعیت حساب و سرویس‌های خود را از اینجا مدیریت کنید.</p>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>

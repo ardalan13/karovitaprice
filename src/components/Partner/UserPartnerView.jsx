@@ -35,9 +35,11 @@ const PAYOUT_STATUS_MAP = {
 };
 
 const PARTNER_STATUS_MAP = {
-  active: { label: 'فعال', bg: 'rgba(16, 185, 129, 0.14)', color: '#059669' },
+  pending: { label: 'در انتظار تایید', bg: 'rgba(245, 158, 11, 0.14)', color: '#d97706' },
+  active: { label: 'نماینده رسمی (فعال)', bg: 'rgba(16, 185, 129, 0.14)', color: '#059669' },
   inactive: { label: 'غیرفعال', bg: 'rgba(100, 116, 139, 0.14)', color: '#64748b' },
   suspended: { label: 'معلق', bg: 'rgba(239, 68, 68, 0.14)', color: '#dc2626' },
+  rejected: { label: 'رد شده', bg: 'rgba(239, 68, 68, 0.14)', color: '#dc2626' },
 };
 
 function StatusPill({ status, map }) {
@@ -105,7 +107,12 @@ export function UserPartnerView() {
       const profileRes = await api('/partner/me');
       setMe(profileRes);
 
-      if (profileRes?.registered && profileRes?.partner) {
+      if (
+        profileRes?.registered &&
+        profileRes?.partner &&
+        profileRes.partner.status !== 'pending' &&
+        profileRes.partner.status !== 'rejected'
+      ) {
         setBankCard(profileRes.partner.bank_card_number || '');
         setIban(profileRes.partner.iban || '');
         setAccountHolder(profileRes.partner.account_holder || '');
@@ -139,10 +146,10 @@ export function UserPartnerView() {
     setError('');
     try {
       const res = await api('/partner/register', { method: 'POST' });
-      showToast(res?.message || 'حساب نمایندگی شما فعال شد.');
+      showToast(res?.message || 'درخواست نمایندگی شما ثبت و برای تایید مدیریت ارسال شد.');
       await loadPartnerData();
     } catch (err) {
-      showToast(err.message || 'خطا در فعال‌سازی نمایندگی', 'error');
+      showToast(err.message || 'خطا در ثبت درخواست نمایندگی', 'error');
     } finally {
       setRegistering(false);
     }
@@ -356,8 +363,8 @@ export function UserPartnerView() {
             برنامه نمایندگی و همکاری در فروش کارویتا
           </h2>
           <p style={{ margin: '0 auto 20px', maxWidth: '560px', color: 'var(--text-muted)', lineHeight: 1.7 }}>
-            با فعال‌سازی پنل نمایندگی، کد معرف اختصاصی دریافت می‌کنید و روی هر خرید موفق زیرمجموعه‌هایتان
-            به میزان <b>{Number(settings.default_commission_rate ?? 10).toLocaleString('fa-IR')}٪</b> از مبلغ خالص
+            با ثبت درخواست نمایندگی و تایید مدیریت، تگ نماینده رسمی و کد معرف اختصاصی دریافت می‌کنید و روی هر خرید موفق
+            زیرمجموعه‌هایتان به میزان <b>{Number(settings.default_commission_rate ?? 10).toLocaleString('fa-IR')}٪</b> از مبلغ خالص
             (بدون مالیات بر ارزش افزوده) پورسانت می‌گیرید.
           </p>
 
@@ -381,9 +388,117 @@ export function UserPartnerView() {
               }}
             >
               <Sparkles size={18} />
-              <span>{registering ? 'در حال فعال‌سازی...' : 'فعال‌سازی حساب نمایندگی و دریافت کد معرف'}</span>
+              <span>{registering ? 'در حال ارسال درخواست...' : 'ارسال درخواست نمایندگی و همکاری در فروش'}</span>
             </button>
           )}
+        </div>
+      ) : partner.status === 'pending' ? (
+        <div
+          className="panel"
+          style={{
+            padding: '36px 28px',
+            borderRadius: '16px',
+            border: '1px solid rgba(245, 158, 11, 0.35)',
+            background: 'rgba(245, 158, 11, 0.04)',
+            textAlign: 'center',
+          }}
+        >
+          <div
+            style={{
+              width: '60px',
+              height: '60px',
+              margin: '0 auto 16px',
+              borderRadius: '16px',
+              background: 'rgba(245, 158, 11, 0.16)',
+              color: '#d97706',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Clock size={30} />
+          </div>
+          <h2 style={{ margin: '0 0 10px', color: 'var(--text-main)', fontSize: '1.2rem' }}>
+            درخواست نمایندگی شما در انتظار تایید مدیریت است
+          </h2>
+          <p style={{ margin: '0 auto 18px', maxWidth: '540px', color: 'var(--text-muted)', lineHeight: 1.7 }}>
+            پیام درخواست شما برای مدیر سیستم ارسال شده است. پس از تایید مدیریت، تگ <b>«نماینده رسمی»</b> در داشبورد شما
+            نمایش داده می‌شود و کد معرف اختصاصی‌تان فعال خواهد شد.
+          </p>
+          <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)', marginBottom: '18px' }}>
+            تاریخ ثبت درخواست: <b>{formatDate(partner.applied_at || partner.created_at)}</b>
+          </div>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={loadPartnerData}
+            style={{
+              padding: '9px 18px',
+              borderRadius: '10px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              fontSize: '0.88rem',
+            }}
+          >
+            <RefreshCw size={15} />
+            <span>بررسی وضعیت تایید</span>
+          </button>
+        </div>
+      ) : partner.status === 'rejected' ? (
+        <div
+          className="panel"
+          style={{
+            padding: '36px 28px',
+            borderRadius: '16px',
+            border: '1px solid rgba(239, 68, 68, 0.35)',
+            background: 'rgba(239, 68, 68, 0.04)',
+            textAlign: 'center',
+          }}
+        >
+          <div
+            style={{
+              width: '60px',
+              height: '60px',
+              margin: '0 auto 16px',
+              borderRadius: '16px',
+              background: 'rgba(239, 68, 68, 0.14)',
+              color: '#dc2626',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <AlertCircle size={30} />
+          </div>
+          <h2 style={{ margin: '0 0 10px', color: 'var(--text-main)', fontSize: '1.2rem' }}>
+            درخواست نمایندگی شما تایید نشد
+          </h2>
+          {partner.rejection_reason && (
+            <p style={{ margin: '0 auto 14px', maxWidth: '520px', color: '#dc2626', fontSize: '0.9rem', fontWeight: 600 }}>
+              توضیح مدیریت: {partner.rejection_reason}
+            </p>
+          )}
+          <p style={{ margin: '0 auto 20px', maxWidth: '520px', color: 'var(--text-muted)', lineHeight: 1.7 }}>
+            در صورت رفع مورد یا نیاز به بررسی مجدد، می‌توانید درخواست خود را دوباره ارسال کنید.
+          </p>
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={handleRegisterPartner}
+            disabled={registering}
+            style={{
+              padding: '10px 22px',
+              borderRadius: '10px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '8px',
+              fontSize: '0.9rem',
+            }}
+          >
+            <RefreshCw size={16} />
+            <span>{registering ? 'در حال ارسال...' : 'ارسال مجدد درخواست نمایندگی'}</span>
+          </button>
         </div>
       ) : (
         <>

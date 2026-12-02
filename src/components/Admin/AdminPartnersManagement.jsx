@@ -14,6 +14,9 @@ import {
   Award,
   Save,
   CreditCard,
+  UserPlus,
+  Clock,
+  XCircle,
 } from 'lucide-react';
 import { api } from '../../services/api';
 
@@ -21,9 +24,11 @@ const money = (n) => Number(n || 0).toLocaleString('fa-IR') + ' تومان';
 const formatDate = (d) => (d ? new Date(d).toLocaleDateString('fa-IR') : '—');
 
 const PARTNER_STATUS_MAP = {
-  active: { label: 'فعال', bg: 'rgba(16, 185, 129, 0.14)', color: '#059669' },
+  pending: { label: 'در انتظار تایید', bg: 'rgba(245, 158, 11, 0.14)', color: '#d97706' },
+  active: { label: 'نماینده رسمی (فعال)', bg: 'rgba(16, 185, 129, 0.14)', color: '#059669' },
   inactive: { label: 'غیرفعال', bg: 'rgba(100, 116, 139, 0.14)', color: '#64748b' },
   suspended: { label: 'معلق', bg: 'rgba(239, 68, 68, 0.14)', color: '#dc2626' },
+  rejected: { label: 'رد شده', bg: 'rgba(239, 68, 68, 0.14)', color: '#dc2626' },
 };
 
 const COMMISSION_STATUS_MAP = {
@@ -103,6 +108,12 @@ export function AdminPartnersManagement() {
   // Commission status update
   const [updatingCommissionId, setUpdatingCommissionId] = useState(null);
 
+  // Pending partner applications (approval workflow)
+  const [pendingApplications, setPendingApplications] = useState([]);
+  const [reviewingId, setReviewingId] = useState(null);
+  const [rejectTargetId, setRejectTargetId] = useState(null);
+  const [rejectReason, setRejectReason] = useState('');
+
   // Create Payout inside modal
   const [payoutAmount, setPayoutAmount] = useState('');
   const [payoutTracking, setPayoutTracking] = useState('');
@@ -119,16 +130,18 @@ export function AdminPartnersManagement() {
     setLoading(true);
     setError('');
     try {
-      const [partnersRes, settingsRes, payoutsRes] = await Promise.all([
+      const [partnersRes, settingsRes, payoutsRes, pendingRes] = await Promise.all([
         api('/admin/partners'),
         api('/admin/partners/settings'),
         api('/admin/partners/payouts'),
+        api('/admin/partners/pending-count').catch(() => ({ count: 0, pending: [] })),
       ]);
       setPartners(partnersRes?.partners || []);
       if (settingsRes?.settings) {
         setSettings(settingsRes.settings);
       }
       setPayouts(payoutsRes?.payouts || []);
+      setPendingApplications(pendingRes?.pending || []);
     } catch (err) {
       setError(err.message || 'خطا در بارگذاری اطلاعات مدیریت نمایندگی');
     } finally {
@@ -286,6 +299,46 @@ export function AdminPartnersManagement() {
     }
   };
 
+  const handleApproveApplication = async (partnerId) => {
+    setReviewingId(partnerId);
+    try {
+      await api(`/admin/partners/${partnerId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: 'active', rejection_reason: null }),
+      });
+      showToast('درخواست نمایندگی تایید شد و تگ «نماینده رسمی» برای کاربر فعال شد.');
+      await loadAll();
+      try {
+        window.dispatchEvent(new Event('partner-updated'));
+      } catch {}
+    } catch (err) {
+      showToast(err.message || 'خطا در تایید درخواست نمایندگی', 'error');
+    } finally {
+      setReviewingId(null);
+    }
+  };
+
+  const handleRejectApplication = async (partnerId) => {
+    setReviewingId(partnerId);
+    try {
+      await api(`/admin/partners/${partnerId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: 'rejected', rejection_reason: rejectReason.trim() || null }),
+      });
+      showToast('درخواست نمایندگی رد شد و پیام آن در پنل کاربر نمایش داده می‌شود.');
+      setRejectTargetId(null);
+      setRejectReason('');
+      await loadAll();
+      try {
+        window.dispatchEvent(new Event('partner-updated'));
+      } catch {}
+    } catch (err) {
+      showToast(err.message || 'خطا در رد درخواست نمایندگی', 'error');
+    } finally {
+      setReviewingId(null);
+    }
+  };
+
   const filteredPartners = partners.filter((p) => {
     if (statusFilter !== 'all' && p.status !== statusFilter) return false;
     if (!searchQuery.trim()) return true;
@@ -325,6 +378,40 @@ export function AdminPartnersManagement() {
         </div>
       )}
 
+      {/* Admin notification: pending partner applications */}
+      {pendingApplications.length > 0 && (
+        <div
+          className="alert"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '12px',
+            borderRadius: '12px',
+            border: '1px solid rgba(245, 158, 11, 0.45)',
+            background: 'rgba(245, 158, 11, 0.08)',
+            color: 'var(--text-main)',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <Clock size={19} color="#d97706" />
+            <span>
+              <b>{pendingApplications.length.toLocaleString('fa-IR')}</b> درخواست نمایندگی در انتظار تایید شماست؛ تا تایید
+              نشود کاربر به عنوان نماینده شناخته نمی‌شود و تگ «نماینده رسمی» را نمی‌گیرد.
+            </span>
+          </div>
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={() => setSubTab('applications')}
+            style={{ padding: '8px 16px', borderRadius: '10px', fontSize: '0.85rem' }}
+          >
+            بررسی و تایید درخواست‌ها
+          </button>
+        </div>
+      )}
+
       {/* Top Actions & Stats */}
       <div
         style={{
@@ -336,6 +423,23 @@ export function AdminPartnersManagement() {
         }}
       >
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className={subTab === 'applications' ? 'btn-primary' : 'btn-secondary'}
+            onClick={() => setSubTab('applications')}
+            style={{
+              padding: '9px 16px',
+              borderRadius: '10px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
+              position: 'relative',
+              borderColor: pendingApplications.length > 0 ? 'rgba(245, 158, 11, 0.6)' : undefined,
+            }}
+          >
+            <UserPlus size={16} />
+            <span>درخواست‌های در انتظار تایید ({pendingApplications.length.toLocaleString('fa-IR')})</span>
+          </button>
           <button
             type="button"
             className={subTab === 'partners' ? 'btn-primary' : 'btn-secondary'}
@@ -411,6 +515,111 @@ export function AdminPartnersManagement() {
         </div>
       </div>
 
+      {/* Tab 0: Pending Partner Applications */}
+      {subTab === 'applications' && (
+        <div className="panel" style={{ padding: '20px', borderRadius: '14px', border: '1px solid var(--line)' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '10px' }}>
+            <div>
+              <h3 style={{ margin: 0, color: 'var(--text-main)', fontSize: '1.02rem' }}>
+                درخواست‌های نمایندگی در انتظار تایید
+              </h3>
+              <p style={{ margin: '4px 0 0', fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+                هر کاربر پس از ثبت درخواست در پنل کاربری، تا زمان تایید شما به عنوان نماینده شناخته نمی‌شود و تگ «نماینده رسمی» دریافت نمی‌کند.
+              </p>
+            </div>
+          </div>
+
+          {loading ? (
+            <div style={{ padding: '32px', textAlign: 'center', color: 'var(--text-muted)' }}>
+              در حال بارگذاری درخواست‌ها...
+            </div>
+          ) : pendingApplications.length === 0 ? (
+            <div style={{ padding: '36px', textAlign: 'center', color: 'var(--text-muted)' }}>
+              در حال حاضر هیچ درخواست نمایندگی در انتظار تایید وجود ندارد.
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              {pendingApplications.map((app) => (
+                <div
+                  key={app.id}
+                  style={{
+                    padding: '16px',
+                    borderRadius: '12px',
+                    border: '1px solid var(--line)',
+                    background: 'var(--stat-bg)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '12px',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                        <b style={{ fontSize: '0.96rem', color: 'var(--text-main)' }}>{app.user_name}</b>
+                        <StatusPill status="pending" map={PARTNER_STATUS_MAP} />
+                      </div>
+                      <div style={{ fontSize: '0.83rem', color: 'var(--text-muted)', marginTop: '4px', display: 'flex', gap: '14px', flexWrap: 'wrap' }}>
+                        <span>شناسه کاربر: <b>#{app.user_id}</b></span>
+                        <span>موبایل: <b dir="ltr">{app.user_mobile || '—'}</b></span>
+                        <span>تاریخ درخواست: <b>{formatDate(app.applied_at)}</b></span>
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className="btn-primary"
+                        disabled={reviewingId === app.id}
+                        onClick={() => handleApproveApplication(app.id)}
+                        style={{ padding: '8px 14px', borderRadius: '9px', fontSize: '0.84rem', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                      >
+                        <CheckCircle2 size={15} />
+                        <span>{reviewingId === app.id ? 'در حال ثبت...' : 'تایید و اعطای تگ نماینده'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        disabled={reviewingId === app.id}
+                        onClick={() => {
+                          setRejectTargetId(rejectTargetId === app.id ? null : app.id);
+                          setRejectReason('');
+                        }}
+                        style={{ padding: '8px 14px', borderRadius: '9px', fontSize: '0.84rem', color: '#dc2626', borderColor: 'rgba(239, 68, 68, 0.35)', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                      >
+                        <XCircle size={15} />
+                        <span>رد درخواست</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {rejectTargetId === app.id && (
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', paddingTop: '8px', borderTop: '1px solid var(--line)' }}>
+                      <input
+                        type="text"
+                        className="form-input"
+                        value={rejectReason}
+                        onChange={(e) => setRejectReason(e.target.value)}
+                        placeholder="دلیل رد درخواست (اختیاری - به کاربر نمایش داده می‌شود)..."
+                        style={{ flex: '1 1 260px' }}
+                      />
+                      <button
+                        type="button"
+                        className="btn-primary"
+                        disabled={reviewingId === app.id}
+                        onClick={() => handleRejectApplication(app.id)}
+                        style={{ padding: '8px 16px', borderRadius: '9px', fontSize: '0.84rem', background: '#dc2626' }}
+                      >
+                        ثبت نهایی رد
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Tab 1: Partners List */}
       {subTab === 'partners' && (
         <div className="panel" style={{ padding: '20px', borderRadius: '14px', border: '1px solid var(--line)' }}>
@@ -443,9 +652,11 @@ export function AdminPartnersManagement() {
               style={{ minWidth: '160px' }}
             >
               <option value="all">همه وضعیت‌ها</option>
+              <option value="pending">در انتظار تایید</option>
               <option value="active">فعال</option>
               <option value="inactive">غیرفعال</option>
               <option value="suspended">معلق</option>
+              <option value="rejected">رد شده</option>
             </select>
           </div>
 
@@ -812,9 +1023,11 @@ export function AdminPartnersManagement() {
                             value={editStatus}
                             onChange={(e) => setEditStatus(e.target.value)}
                           >
-                            <option value="active">فعال</option>
+                            <option value="pending">در انتظار تایید</option>
+                            <option value="active">فعال (نماینده رسمی)</option>
                             <option value="inactive">غیرفعال</option>
                             <option value="suspended">معلق</option>
+                            <option value="rejected">رد شده</option>
                           </select>
                         </label>
                         <label style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.86rem', color: 'var(--text-main)' }}>

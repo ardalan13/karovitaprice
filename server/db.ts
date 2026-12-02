@@ -353,12 +353,16 @@ export interface Partner {
   id: number;
   user_id: number;
   referral_code: string;
-  status: 'active' | 'inactive' | 'suspended';
+  status: 'pending' | 'active' | 'inactive' | 'suspended' | 'rejected';
   custom_commission_rate?: number | null;
   bank_card_number?: string | null;
   iban?: string | null;
   account_holder?: string | null;
   notes?: string | null;
+  applied_at?: string | null;
+  reviewed_at?: string | null;
+  reviewed_by?: number | null;
+  rejection_reason?: string | null;
   created_at: string;
   updated_at: string;
 }

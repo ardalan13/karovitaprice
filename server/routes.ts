@@ -63,6 +63,8 @@ import {
   getPayoutsByPartner,
   listPayouts,
   getPartnerSummary,
+  getPendingPartners,
+  isPartnerActive,
 } from './partnerService';
 
 const JWT_SECRET = process.env.APP_KEY || 'secret_key_owj_abri_123';
@@ -1052,6 +1054,9 @@ router.get('/dashboard', authMiddleware, (req: Request, res: Response) => {
       };
     });
 
+  const partnerRecord = getPartnerByUserId(user.id);
+  const isApprovedPartner = isPartnerActive(partnerRecord);
+
   return res.json({
     user: {
       id: user.id,
@@ -1066,6 +1071,10 @@ router.get('/dashboard', authMiddleware, (req: Request, res: Response) => {
       company_name: company?.name || null,
       industry: company?.industry || null,
       employee_count: company?.employee_count || null,
+      is_partner: isApprovedPartner,
+      partner_status: partnerRecord?.status || null,
+      partner_tag: isApprovedPartner ? 'نماینده رسمی' : null,
+      partner_referral_code: isApprovedPartner ? partnerRecord?.referral_code || null : null,
     },
     subscriptions: userSubs,
     transactions: userTxs,
@@ -4990,6 +4999,8 @@ router.get('/partner/me', authMiddleware, (req: Request, res: Response) => {
   if (!partner) {
     return res.json({
       registered: false,
+      is_approved_partner: false,
+      partner_tag: null,
       settings,
       referred_by: user.referredBy ?? null,
       partner: null,
@@ -4998,8 +5009,11 @@ router.get('/partner/me', authMiddleware, (req: Request, res: Response) => {
   }
 
   const summary = getPartnerSummary(partner.id);
+  const approved = isPartnerActive(partner);
   return res.json({
     registered: true,
+    is_approved_partner: approved,
+    partner_tag: approved ? 'نماینده رسمی' : null,
     settings,
     referred_by: user.referredBy ?? null,
     partner,
@@ -5181,7 +5195,16 @@ router.put('/admin/partners/settings', authMiddleware, adminMiddleware, (req: Re
   });
 });
 
-// 10. Admin: List all payouts
+// 10. Admin: Pending partner applications count & list (for sidebar badge & alert)
+router.get('/admin/partners/pending-count', authMiddleware, adminMiddleware, (_req: Request, res: Response) => {
+  const pending = getPendingPartners();
+  return res.json({
+    count: pending.length,
+    pending,
+  });
+});
+
+// 11. Admin: List all payouts
 router.get('/admin/partners/payouts', authMiddleware, adminMiddleware, (_req: Request, res: Response) => {
   const payouts = listPayouts().map(p => {
     const partner = getPartnerById(p.partner_id);
@@ -5244,7 +5267,11 @@ router.post('/admin/partners', authMiddleware, adminMiddleware, (req: Request, r
     ? (req.body.custom_commission_rate === null ? null : Number(req.body.custom_commission_rate))
     : undefined;
 
-  const result = ensurePartnerForUser(userId, { custom_commission_rate: customRate });
+  const result = ensurePartnerForUser(userId, {
+    custom_commission_rate: customRate,
+    initialStatus: 'active',
+    adminUserId: (req as any).user?.id ?? null,
+  });
   if (!result.success || !result.data) {
     return res.status(400).json({ message: result.message });
   }
@@ -5296,6 +5323,8 @@ const handleAdminUpdatePartner = (req: Request, res: Response) => {
     iban: body.iban,
     account_holder: body.account_holder,
     notes: body.notes,
+    rejection_reason: body.rejection_reason,
+    reviewed_by: (req as any).user?.id ?? null,
   });
 
   if (!result.success) {

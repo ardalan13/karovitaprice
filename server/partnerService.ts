@@ -154,12 +154,19 @@ export function isPartnerActive(partner?: Partner | null): boolean {
  */
 export function ensurePartnerForUser(
   userId: number,
-  options?: { custom_commission_rate?: number | null }
+  options?: {
+    custom_commission_rate?: number | null;
+    initialStatus?: Partner['status'];
+    adminUserId?: number | null;
+  }
 ): PartnerOperationResult<Partner> {
   const user = db.getUserById(userId);
   if (!user) {
     return { success: false, message: 'کاربر یافت نشد.' };
   }
+
+  const targetStatus: Partner['status'] = options?.initialStatus || 'pending';
+  const now = new Date().toISOString();
 
   const existing = getPartnerByUserId(userId);
   if (existing) {
@@ -168,18 +175,33 @@ export function ensurePartnerForUser(
         options.custom_commission_rate === null
           ? null
           : normalizeRate(options.custom_commission_rate, getPartnerSettings().default_commission_rate);
-      existing.updated_at = new Date().toISOString();
-      db.saveToFile();
     }
-    return { success: true, message: 'نماینده از قبل ثبت شده است.', data: existing };
+    if (options?.initialStatus === 'active' && existing.status !== 'active') {
+      existing.status = 'active';
+      existing.reviewed_at = now;
+      existing.reviewed_by = options?.adminUserId ?? null;
+      existing.rejection_reason = null;
+    } else if (existing.status === 'rejected' && targetStatus === 'pending') {
+      existing.status = 'pending';
+      existing.applied_at = now;
+      existing.rejection_reason = null;
+    }
+    existing.updated_at = now;
+    db.saveToFile();
+    const msg =
+      existing.status === 'pending'
+        ? 'درخواست نمایندگی شما قبلاً ثبت شده و در انتظار تایید مدیریت است.'
+        : existing.status === 'active'
+          ? 'حساب نمایندگی شما فعال است.'
+          : 'اطلاعات نمایندگی به‌روزرسانی شد.';
+    return { success: true, message: msg, data: existing };
   }
 
-  const now = new Date().toISOString();
   const partner: Partner = {
     id: db.allocatePartnerId(),
     user_id: userId,
     referral_code: generateUniqueReferralCode(userId),
-    status: 'active',
+    status: targetStatus,
     custom_commission_rate:
       options?.custom_commission_rate === undefined || options.custom_commission_rate === null
         ? null
@@ -188,6 +210,10 @@ export function ensurePartnerForUser(
     iban: null,
     account_holder: [user.first_name, user.last_name].filter(Boolean).join(' ') || null,
     notes: null,
+    applied_at: now,
+    reviewed_at: targetStatus === 'active' ? now : null,
+    reviewed_by: targetStatus === 'active' ? (options?.adminUserId ?? null) : null,
+    rejection_reason: null,
     created_at: now,
     updated_at: now,
   };
@@ -195,13 +221,20 @@ export function ensurePartnerForUser(
   db.partners.push(partner);
   db.saveToFile();
 
-  return { success: true, message: 'نمایندگی با موفقیت فعال شد.', data: partner };
+  return {
+    success: true,
+    message:
+      targetStatus === 'pending'
+        ? 'درخواست نمایندگی شما ثبت و برای تایید مدیریت ارسال شد.'
+        : 'نمایندگی با موفقیت فعال شد.',
+    data: partner,
+  };
 }
 
 export function updatePartner(
   partnerId: number,
   changes: Partial<Pick<Partner,
-    'status' | 'custom_commission_rate' | 'bank_card_number' | 'iban' | 'account_holder' | 'notes'
+    'status' | 'custom_commission_rate' | 'bank_card_number' | 'iban' | 'account_holder' | 'notes' | 'rejection_reason' | 'reviewed_by'
   >>
 ): PartnerOperationResult<Partner> {
   const partner = getPartnerById(partnerId);
@@ -209,8 +242,14 @@ export function updatePartner(
     return { success: false, message: 'نماینده یافت نشد.' };
   }
 
-  if (changes.status && ['active', 'inactive', 'suspended'].includes(changes.status)) {
+  const now = new Date().toISOString();
+  if (changes.status && ['pending', 'active', 'inactive', 'suspended', 'rejected'].includes(changes.status)) {
     partner.status = changes.status;
+    if (['active', 'rejected'].includes(changes.status)) {
+      partner.reviewed_at = now;
+      if (changes.reviewed_by !== undefined) partner.reviewed_by = changes.reviewed_by;
+      if (changes.status === 'active') partner.rejection_reason = null;
+    }
   }
   if (changes.custom_commission_rate !== undefined) {
     partner.custom_commission_rate =
@@ -222,11 +261,29 @@ export function updatePartner(
   if (changes.iban !== undefined) partner.iban = changes.iban || null;
   if (changes.account_holder !== undefined) partner.account_holder = changes.account_holder || null;
   if (changes.notes !== undefined) partner.notes = changes.notes || null;
+  if (changes.rejection_reason !== undefined) partner.rejection_reason = changes.rejection_reason || null;
 
-  partner.updated_at = new Date().toISOString();
+  partner.updated_at = now;
   db.saveToFile();
 
   return { success: true, message: 'اطلاعات نماینده به‌روزرسانی شد.', data: partner };
+}
+
+export function getPendingPartners() {
+  return (db.partners || [])
+    .filter(p => p.status === 'pending')
+    .sort((a, b) => b.id - a.id)
+    .map(p => {
+      const u = db.getUserById(p.user_id);
+      return {
+        id: p.id,
+        user_id: p.user_id,
+        referral_code: p.referral_code,
+        applied_at: p.applied_at || p.created_at,
+        user_name: u ? [u.first_name, u.last_name].filter(Boolean).join(' ') || `کاربر #${u.id}` : `کاربر #${p.user_id}`,
+        user_mobile: u?.mobile || null,
+      };
+    });
 }
 
 export function listPartners(filter?: { status?: Partner['status'] }): Partner[] {
