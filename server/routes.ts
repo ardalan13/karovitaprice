@@ -5467,10 +5467,32 @@ router.get('/admin/partners', authMiddleware, adminMiddleware, (req: Request, re
     .map(p => getPartnerSummary(p.id))
     .filter(Boolean);
 
+  // پنل ادمین هر ردیف را به‌صورت تخت (flat) می‌خواند:
+  // p.id / p.status / p.referral_code / p.custom_commission_rate و p.summary.available_for_payout
+  // بنابراین PartnerSummary هم تخت می‌شود و هم نسخه تودرتوی آن حفظ می‌شود.
+  const flatPartners = summaries.filter(Boolean).map(s => {
+    const summary = s as NonNullable<typeof s>;
+    return {
+      ...summary.partner,
+      user: summary.user,
+      summary: {
+        referred_users_count: summary.referred_users_count,
+        commissions_count: summary.commissions_count,
+        total_commission: summary.total_commission,
+        pending_commission: summary.pending_commission,
+        approved_commission: summary.approved_commission,
+        paid_commission: summary.paid_commission,
+        total_paid_out: summary.total_paid_out,
+        available_for_payout: summary.available_for_payout,
+      },
+      partner: summary.partner,
+    };
+  });
+
   return res.json({
-    count: summaries.length,
+    count: flatPartners.length,
     settings: getPartnerSettings(),
-    partners: summaries,
+    partners: flatPartners,
   });
 });
 
@@ -5519,6 +5541,17 @@ router.get('/admin/partners/:id', authMiddleware, adminMiddleware, (req: Request
 
   return res.json({
     ...summary,
+    // نسخه تخت اعداد خلاصه، مطابق انتظار پنل ادمین (detailData.summary.available_for_payout)
+    summary: {
+      referred_users_count: summary.referred_users_count,
+      commissions_count: summary.commissions_count,
+      total_commission: summary.total_commission,
+      pending_commission: summary.pending_commission,
+      approved_commission: summary.approved_commission,
+      paid_commission: summary.paid_commission,
+      total_paid_out: summary.total_paid_out,
+      available_for_payout: summary.available_for_payout,
+    },
     referrals,
     commissions: getCommissionsByPartner(partnerId),
     payouts: getPayoutsByPartner(partnerId),
