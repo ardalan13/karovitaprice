@@ -884,7 +884,7 @@ export function AdminPartnersManagement() {
           <div
             className="erp-sub-modal-card"
             onClick={(e) => e.stopPropagation()}
-            style={{ maxWidth: '460px', width: '95%' }}
+            style={{ maxWidth: '460px', width: '95%', padding: '22px 28px' }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
               <h3 style={{ margin: 0, color: 'var(--text-main)' }}>ثبت نماینده جدید</h3>
@@ -936,7 +936,7 @@ export function AdminPartnersManagement() {
           <div
             className="erp-sub-modal-card"
             onClick={(e) => e.stopPropagation()}
-            style={{ maxWidth: '820px', width: '96%', maxHeight: '90vh', overflowY: 'auto' }}
+            style={{ maxWidth: '820px', width: '96%', maxHeight: '90vh', overflowY: 'auto', padding: '22px 28px' }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
               <h3 style={{ margin: 0, color: 'var(--text-main)' }}>
