@@ -120,8 +120,33 @@ export function generateUniqueReferralCode(seed?: string | number | null): strin
     if (!isReferralCodeTaken(candidate)) return candidate;
   }
 
-  // Fallback قطعی بر پایه زمان (باز هم یکتایی چک می‌شود)
+  // Fallback قطعی بر پایه زمان (باز هم یکتایی چک میشود)
   return `${prefix}${Date.now().toString(36).toUpperCase()}`;
+}
+
+/**
+ * ساخت کد معرف ساده بر پایه ۴ رقم آخر شماره موبایل کاربر.
+ * اگر آن ۴ رقم قبلاً برای نماینده دیگری ثبت شده باشد، خودکار به ۵ رقم، ۶ رقم و…
+ * تا کل شماره گسترش پیدا میکند و در نهایت یک حرف لاتین به انتها اضافه میشود،
+ * تا کد همیشه کوتاه، خوانا و یکتا بماند.
+ * اگر کاربر شماره معتبر (حداقل ۴ رقم) نداشته باشد null برمیگردد تا ژنراتور قدیمی جایگزین شود.
+ */
+export function generateReferralCodeFromMobile(mobile?: string | null): string | null {
+  const digits = String(mobile || '').replace(/\D/g, '');
+  if (digits.length < 4) return null;
+
+  for (let take = 4; take <= digits.length; take++) {
+    const candidate = digits.slice(-take);
+    if (!isReferralCodeTaken(candidate)) return candidate;
+  }
+
+  const base = digits.slice(-4);
+  for (let i = 0; i < 26; i++) {
+    const candidate = `${base}${String.fromCharCode(65 + i)}`;
+    if (!isReferralCodeTaken(candidate)) return candidate;
+  }
+
+  return null;
 }
 
 // ------------------------------------------------------------------
@@ -200,7 +225,7 @@ export function ensurePartnerForUser(
   const partner: Partner = {
     id: db.allocatePartnerId(),
     user_id: userId,
-    referral_code: generateUniqueReferralCode(userId),
+    referral_code: generateReferralCodeFromMobile(user.mobile) || generateUniqueReferralCode(userId),
     status: targetStatus,
     custom_commission_rate:
       options?.custom_commission_rate === undefined || options.custom_commission_rate === null
