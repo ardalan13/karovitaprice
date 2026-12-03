@@ -494,24 +494,32 @@ export function AdminPartnersManagement() {
       {/* Summary Stats */}
       <div className="stats admin-stats">
         <div className="stat">
-          <Award />
-          <b>{partners.length.toLocaleString('fa-IR')}</b>
-          <span>کل نمایندگان</span>
+          <span><Award /></span>
+          <div>
+            <b>{partners.length.toLocaleString('fa-IR')}</b>
+            <small>کل نمایندگان</small>
+          </div>
         </div>
         <div className="stat">
-          <Users />
-          <b>{totalActive.toLocaleString('fa-IR')}</b>
-          <span>نمایندگان فعال</span>
+          <span><Users /></span>
+          <div>
+            <b>{totalActive.toLocaleString('fa-IR')}</b>
+            <small>نمایندگان فعال</small>
+          </div>
         </div>
         <div className="stat">
-          <Wallet />
-          <b>{money(totalAvailable)}</b>
-          <span>بستانکاری قابل تسویه</span>
+          <span><Wallet /></span>
+          <div>
+            <b>{money(totalAvailable)}</b>
+            <small>بستانکاری قابل تسویه</small>
+          </div>
         </div>
         <div className="stat">
-          <Banknote />
-          <b>{money(totalPaid)}</b>
-          <span>مجموع تسویه‌شده</span>
+          <span><Banknote /></span>
+          <div>
+            <b>{money(totalPaid)}</b>
+            <small>مجموع تسویه‌شده</small>
+          </div>
         </div>
       </div>
 
@@ -975,16 +983,22 @@ export function AdminPartnersManagement() {
                       }}
                     >
                       <div className="stat">
-                        <b>{money(detailData.summary?.available_for_payout || 0)}</b>
-                        <span>قابل تسویه</span>
+                        <div>
+                          <b>{money(detailData.summary?.available_for_payout || 0)}</b>
+                          <small>قابل تسویه</small>
+                        </div>
                       </div>
                       <div className="stat">
-                        <b>{money(detailData.summary?.pending_commission || 0)}</b>
-                        <span>در انتظار تایید</span>
+                        <div>
+                          <b>{money(detailData.summary?.pending_commission || 0)}</b>
+                          <small>در انتظار تایید</small>
+                        </div>
                       </div>
                       <div className="stat">
-                        <b>{money(detailData.summary?.total_paid_out || 0)}</b>
-                        <span>کل تسویه‌شده</span>
+                        <div>
+                          <b>{money(detailData.summary?.total_paid_out || 0)}</b>
+                          <small>کل تسویه‌شده</small>
+                        </div>
                       </div>
                     </div>
 
