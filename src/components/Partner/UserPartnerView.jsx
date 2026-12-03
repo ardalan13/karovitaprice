@@ -663,24 +663,32 @@ export function UserPartnerView() {
           {/* Stats Grid */}
           <div className="stats admin-stats">
             <div className="stat">
-              <Users />
-              <b>{Number(summary?.referred_users_count || 0).toLocaleString('fa-IR')}</b>
-              <span>زیرمجموعه‌ها</span>
+              <span><Users /></span>
+              <div>
+                <b>{Number(summary?.referred_users_count || 0).toLocaleString('fa-IR')}</b>
+                <small>زیرمجموعه‌ها</small>
+              </div>
             </div>
             <div className="stat">
-              <Wallet />
-              <b>{money(summary?.available_for_payout || 0)}</b>
-              <span>قابل تسویه</span>
+              <span><Wallet /></span>
+              <div>
+                <b>{money(summary?.available_for_payout || 0)}</b>
+                <small>قابل تسویه</small>
+              </div>
             </div>
             <div className="stat">
-              <Clock />
-              <b>{money(summary?.pending_commission || 0)}</b>
-              <span>در انتظار تایید</span>
+              <span><Clock /></span>
+              <div>
+                <b>{money(summary?.pending_commission || 0)}</b>
+                <small>در انتظار تایید</small>
+              </div>
             </div>
             <div className="stat">
-              <Banknote />
-              <b>{money(summary?.total_paid_out || 0)}</b>
-              <span>کل تسویه‌شده</span>
+              <span><Banknote /></span>
+              <div>
+                <b>{money(summary?.total_paid_out || 0)}</b>
+                <small>کل تسویه‌شده</small>
+              </div>
             </div>
           </div>
 
