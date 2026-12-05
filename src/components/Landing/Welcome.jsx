@@ -31,6 +31,16 @@ export function Welcome() {
   useEffect(() => {
     const token = getAuthToken();
     if (!token) {
+      // لینک رفرال (?ref=CODE): کاربر invited شده مستقیم وارد فرآیند ۵ روز رایگان شود
+      try {
+        const ref = new URLSearchParams(window.location.search).get('ref');
+        if (ref && ref.trim()) {
+          localStorage.setItem('karovita_pending_ref', ref.trim().toUpperCase());
+          localStorage.setItem('intent', 'trial');
+          nav('/trial', { replace: true });
+          return;
+        }
+      } catch {}
       setCheckingAuth(false);
       return;
     }
