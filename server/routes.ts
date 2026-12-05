@@ -5570,13 +5570,20 @@ router.get('/admin/partners/:id', authMiddleware, adminMiddleware, (req: Request
     return res.status(404).json({ message: 'نماینده یافت نشد.' });
   }
 
-  const referrals = getPartnerReferredUsers(summary.partner.user_id).map(u => ({
-    id: u.id,
-    first_name: u.first_name,
-    last_name: u.last_name,
-    mobile: u.mobile,
-    created_at: u.created_at,
-  }));
+  const referrals = getPartnerReferredUsers(summary.partner.user_id).map(u => {
+    // پنل ادمین شماره را از mobile_masked می‌خواند؛ آن را هم می‌فرستیم تا خط تیره نمایش داده نشود
+    const maskedMobile = u.mobile ? `${u.mobile.slice(0, 4)}***${u.mobile.slice(-4)}` : null;
+    const paidOrdersCount = (db.orders || []).filter(o => o.user_id === u.id && o.status === 'paid').length;
+    return {
+      id: u.id,
+      first_name: u.first_name,
+      last_name: u.last_name,
+      mobile: u.mobile,
+      mobile_masked: maskedMobile,
+      paid_orders_count: paidOrdersCount,
+      created_at: u.created_at,
+    };
+  });
 
   return res.json({
     ...summary,
