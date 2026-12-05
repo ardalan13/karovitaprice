@@ -9,6 +9,7 @@ import {
   PartnerSettings,
 } from './db';
 import { logFinancialEvent } from './auditLogger';
+import { notifyCommissionEarned, notifyPayoutPaid } from './notificationService';
 
 /**
  * سرویس نمایندگی (Affiliate / Partners) - کارویتا
@@ -558,6 +559,13 @@ export function recordCommissionForOrder(
     db.commissions.push(commission);
     db.saveToFile();
 
+    // اطلاع‌رسانی درون‌برنامه‌ای: درآمد جدید از نمایندگی
+    try {
+      notifyCommissionEarned(commission);
+    } catch {
+      // پیام نباید مسیر ثبت پورسانت را متوقف کند
+    }
+
     try {
       if (req) {
         logFinancialEvent(req, {
@@ -723,6 +731,15 @@ export function createPayout(
   });
 
   db.saveToFile();
+
+  // اطلاع‌رسانی درون‌برنامه‌ای: تسویه پورسانت انجام شد
+  if (status === 'paid') {
+    try {
+      notifyPayoutPaid(partner.user_id, payout.id, amount);
+    } catch {
+      // پیام نباید مسیر تسویه را متوقف کند
+    }
+  }
 
   try {
     if (payload.req) {

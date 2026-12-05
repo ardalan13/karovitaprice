@@ -25,6 +25,13 @@ import {
   logFinancialEvent,
 } from './auditLogger';
 import { getVapidPublicKey, sendWebPush, broadcastWebPush, PushNotificationPayload } from './webPush';
+import {
+  notifyPaymentPending,
+  notifyPaymentResult,
+  notifyTrialStarted,
+  notifyPartnerDecision,
+  notifyTicketReply,
+} from './notificationService';
 import { errorLogger, logClientError, logServerError } from './errorLogger';
 import { performanceLogger } from './performanceLogger';
 import {
@@ -872,12 +879,16 @@ router.post('/trial', authMiddleware, (req: Request, res: Response) => {
   const baseLimit = db.configuratorSettings.base_user_limit || 1;
   const userCount = Number(req.body.user_count) || baseLimit;
 
+  let trialSub: any = null;
   if (selectedModuleIds.length > 0) {
-    db.createERPSubscription(user.id, null, selectedModuleIds, userCount, 'monthly', 'trial', 5);
+    trialSub = db.createERPSubscription(user.id, null, selectedModuleIds, userCount, 'monthly', 'trial', 5);
   } else {
     const trialPkg = db.packages.find(p => p.slug === 'trial' && p.is_active) || db.packages[0];
-    db.createSubscription(user.id, trialPkg?.id || 1, null, 'trial', 5, trialPkg?.usage_limit || null);
+    trialSub = db.createSubscription(user.id, trialPkg?.id || 1, null, 'trial', 5, trialPkg?.usage_limit || null);
   }
+
+  // اطلاع‌رسانی درون‌برنامه‌ای: شروع دوره آزمایشی رایگان
+  if (trialSub) notifyTrialStarted(trialSub);
 
   if (!user.onboarding_completed_at) {
     user.onboarding_completed_at = new Date().toISOString();
@@ -1019,6 +1030,9 @@ router.post('/orders', authMiddleware, orderCreationLimiter, async (req: Request
     const clientOrigin = `${req.protocol}://${req.get('host') || 'localhost:3000'}`;
     sendInvoiceIssuedSms(order, user, clientOrigin).catch(err => console.warn('[Invoice SMS Error]', err));
 
+    // اطلاع‌رسانی درون‌برنامه‌ای: سفارش رایگان فعال شد
+    notifyPaymentResult(order, true);
+
     db.save();
     return res.status(201).json({
       order_id: order.id,
@@ -1030,6 +1044,9 @@ router.post('/orders', authMiddleware, orderCreationLimiter, async (req: Request
   // Send automated Proforma/Invoice SMS notification
   const clientOrigin = `${req.protocol}://${req.get('host') || 'localhost:3000'}`;
   sendInvoiceIssuedSms(order, user, clientOrigin).catch(err => console.warn('[Invoice SMS Error]', err));
+
+  // اطلاع‌رسانی درون‌برنامه‌ای: پیش‌فاکتور در انتظار پرداخت
+  notifyPaymentPending(order);
 
   // Request payment URL from Zibal
   const zibalConfig = getZibalConfig();
@@ -1106,6 +1123,7 @@ const handleCallback = async (req: Request, res: Response) => {
   if (success !== '1' && success !== 'true') {
     tx.status = 'failed';
     tx.raw_response = { query: req.query, body: req.body, reason: 'user_cancelled_or_bank_error' };
+    if (order) notifyPaymentResult(order, false, 'لغو تراکنش توسط کاربر یا خطای بانکی');
     db.save();
     return res.redirect(`/dashboard?payment=failed&order=${order?.id || ''}&msg=${encodeURIComponent('تراکنش توسط کاربر لغو شد یا در شبکه بانکی ناموفق بود.')}`);
   }
@@ -1159,6 +1177,9 @@ const handleCallback = async (req: Request, res: Response) => {
 
 // Calculate & record affiliate/partner commission on successful Zibal payment
       processZibalPartnerCommission(order, tx, req);
+
+      // اطلاع‌رسانی درون‌برنامه‌ای: پرداخت موفق
+      notifyPaymentResult(order, true);
 
       // Provision tenant Odoo instance after successful payment
       const paidTenantCompany = db.getCompanyByUserId(tx.user_id);
@@ -1552,6 +1573,9 @@ router.post('/orders/:id/pay', authMiddleware, async (req: Request, res: Respons
   // Admin Direct Settlement (Only when mode === 'direct' and user is admin)
   if (mode === 'direct' && user.role === 'admin') {
     order.status = 'paid';
+
+    // اطلاع‌رسانی درون‌برنامه‌ای: تسویه دستی مدیر
+    notifyPaymentResult(order, true);
     const refId = 'DIR-' + Date.now().toString().slice(-6) + Math.floor(100000 + Math.random() * 900000);
     
     let tx = db.transactions.find(t => t.order_id === order.id);
@@ -4371,6 +4395,11 @@ router.post('/tickets/:id/messages', authMiddleware, ticketMessageLimiter, (req:
 
     // If support/admin responded to user's ticket, send SMS & Push notification to user
     if (senderType === 'support') {
+      // اطلاع‌رسانی درون‌برنامه‌ای: پاسخ جدید پشتیبانی
+      notifyTicketReply(
+        { id: ticket.id, user_id: ticket.user_id, subject: (ticket as any).subject || '' },
+        senderName
+      );
       const ticketUser = db.getUserById(ticket.user_id);
       if (ticketUser && ticketUser.mobile) {
         sendTicketReplySms(ticketUser.mobile, ticket.ticket_number, ticket.subject, message).catch((err: any) => {
@@ -5680,6 +5709,19 @@ const handleAdminUpdatePartner = (req: Request, res: Response) => {
 
   if (!result.success) {
     return res.status(400).json({ message: result.message });
+  }
+
+  // اطلاع‌رسانی درون‌برنامه‌ای: نتیجه بررسی درخواست نمایندگی
+  try {
+    const nextStatus = String(body.status || '');
+    const partnerData: any = result.data;
+    if (nextStatus === 'active' && partnerData) {
+      notifyPartnerDecision(partnerData, true);
+    } else if (nextStatus === 'rejected' && partnerData) {
+      notifyPartnerDecision(partnerData, false, partnerData.rejection_reason || body.rejection_reason);
+    }
+  } catch {
+    // پیام نباید مسیر مدیریت نماینده را متوقف کند
   }
 
   try {
