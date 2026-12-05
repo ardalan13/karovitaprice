@@ -13,7 +13,7 @@ async function startServer() {
   initServerLogger();
 
   const app = express();
-  const PORT = 3000;
+  const PORT = Number(process.env.PORT) || 3000;
 
   // Gzip/Brotli compression for all responses (reduces payload size by ~70%)
   app.use(compression({

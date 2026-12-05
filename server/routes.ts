@@ -4674,6 +4674,60 @@ router.post('/admin/pwa/toggle', authMiddleware, adminMiddleware, (req: Request,
   });
 });
 
+// ---------------------------------------------------------------
+// مرکز اعلان‌های درون‌برنامه‌ای (پنل کاربری)
+// ---------------------------------------------------------------
+router.get('/notifications', authMiddleware, (req: Request, res: Response) => {
+  const user = (req as any).user as User;
+  const limit = Math.min(Math.max(Number(req.query.limit) || 20, 1), 100);
+  const offset = Math.max(Number(req.query.offset) || 0, 0);
+  const unreadOnly = String(req.query.unread || '') === '1' || String(req.query.unread) === 'true';
+  const unreadFirst = String(req.query.unread_first || '') === '1';
+  const type = typeof req.query.type === 'string' && req.query.type.trim() ? req.query.type.trim() : undefined;
+
+  const { items, total, unread } = db.getNotifications({
+    user_id: user.id,
+    unread_only: unreadOnly,
+    unread_first: unreadFirst,
+    type,
+    limit,
+    offset,
+  });
+
+  res.json({
+    items,
+    total,
+    unread_count: unread,
+    limit,
+    offset,
+    has_more: offset + items.length < total,
+  });
+});
+
+router.get('/notifications/badge', authMiddleware, (req: Request, res: Response) => {
+  const user = (req as any).user as User;
+  res.json({ unread_count: db.countUnreadNotifications(user.id) });
+});
+
+router.post('/notifications/read-all', authMiddleware, (req: Request, res: Response) => {
+  const user = (req as any).user as User;
+  const updated = db.markAllNotificationsRead(user.id);
+  res.json({ ok: true, marked: updated, unread_count: 0 });
+});
+
+router.post('/notifications/:id/read', authMiddleware, (req: Request, res: Response) => {
+  const user = (req as any).user as User;
+  const id = Number(req.params.id);
+  if (!Number.isFinite(id)) {
+    return res.status(400).json({ message: 'شناسه اعلان نامعتبر است.' });
+  }
+  const item = db.markNotificationRead(id, user.id);
+  if (!item) {
+    return res.status(404).json({ message: 'اعلان یافت نشد.' });
+  }
+  res.json({ ok: true, item, unread_count: db.countUnreadNotifications(user.id) });
+});
+
 // 1. Get VAPID Public Key for client subscription
 router.get('/push/public-key', (_req: Request, res: Response) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
