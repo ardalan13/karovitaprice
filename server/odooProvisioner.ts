@@ -1,11 +1,34 @@
 import fs from 'fs';
 import crypto from 'crypto';
+import { execFile, spawn } from 'child_process';
+import { promisify } from 'util';
 import { db } from './db';
 import { encryptSecret, decryptSecret } from './secrets';
 
+const execFileAsync = promisify(execFile);
+
+function execDockerWithStdin(args: string[], stdinText: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = spawn('docker', args, { stdio: ['pipe', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (d: Buffer) => { stdout += d.toString(); });
+    child.stderr.on('data', (d: Buffer) => { stderr += d.toString(); });
+    child.on('error', reject);
+    child.on('close', (code: number | null) => {
+      if (code === 0) resolve(stdout);
+      else reject(new Error(stderr || `docker exited with code ${code}`));
+    });
+    child.stdin.write(stdinText);
+    child.stdin.end();
+  });
+}
 const ODOO_URL = (process.env.ODOO_URL || 'http://127.0.0.1:8069').replace(/\/+$/, '');
 const ODOO_BASE_DOMAIN = process.env.ODOO_BASE_DOMAIN || 'erp.karovita.ir';
 const ODOO_CONF_PATH = process.env.ODOO_CONF_PATH || '/opt/odoo/config/odoo.conf';
+const ODOO_TEMPLATE_DB = process.env.ODOO_TEMPLATE_DB || 'karovita_tpl';
+const ODOO_DB_CONTAINER = process.env.ODOO_DB_CONTAINER || 'odoo-db-1';
+const ODOO_APP_CONTAINER = process.env.ODOO_APP_CONTAINER || 'odoo-odoo-1';
 
 const activeProvisions = new Set<number>();
 
@@ -82,6 +105,95 @@ async function tenantDbExists(dbName: string): Promise<boolean> {
     throw new Error(data.error?.data?.message || data.error?.message || 'Odoo db.list error');
   }
   return Array.isArray(data.result) && data.result.includes(dbName);
+}
+
+async function cloneOdooTemplate(params: {
+  dbName: string;
+  adminLogin: string;
+  adminPassword: string;
+  companyName?: string;
+  phone?: string;
+}): Promise<void> {
+  const { dbName, adminLogin, adminPassword, companyName, phone } = params;
+  if (!/^[a-z0-9][a-z0-9_-]{1,62}$/.test(dbName)) {
+    throw new Error(`Invalid tenant dbName: ${dbName}`);
+  }
+  if (!/^[a-z0-9][a-z0-9_-]{1,62}$/.test(ODOO_TEMPLATE_DB)) {
+    throw new Error(`Invalid template dbName: ${ODOO_TEMPLATE_DB}`);
+  }
+
+  // 1. Terminate existing backends on template DB and clone via Postgres
+  const terminateSql = `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${ODOO_TEMPLATE_DB}' AND pid <> pg_backend_pid();`;
+  const cloneSql = `CREATE DATABASE "${dbName}" TEMPLATE "${ODOO_TEMPLATE_DB}" OWNER odoo;`;
+
+  try {
+    await execFileAsync('docker', ['exec', ODOO_DB_CONTAINER, 'psql', '-U', 'odoo', '-d', 'postgres', '-c', terminateSql]);
+    await execFileAsync('docker', ['exec', ODOO_DB_CONTAINER, 'psql', '-U', 'odoo', '-d', 'postgres', '-c', cloneSql]);
+  } catch (err: any) {
+    throw new Error(`Failed to clone template database: ${err?.stderr || err?.message || err}`);
+  }
+
+  // 2. Clone filestore directory if it exists
+  const srcFs = `/var/lib/odoo/filestore/${ODOO_TEMPLATE_DB}`;
+  const dstFs = `/var/lib/odoo/filestore/${dbName}`;
+  const cpFsCmd = `if [ -d "${srcFs}" ] && [ ! -d "${dstFs}" ]; then cp -a "${srcFs}" "${dstFs}" && chown -R 1000:1000 "${dstFs}"; fi`;
+  try {
+    await execFileAsync('docker', ['exec', '-u', 'root', ODOO_APP_CONTAINER, 'sh', '-c', cpFsCmd]);
+  } catch {
+    // filestore copy is non-blocking if empty
+  }
+
+  // 3. Reset admin login/password, company name, phone, unique UUID/secret, and ICP parameters via Odoo ORM
+  const configPy = `
+import json, sys, uuid
+import odoo
+import odoo.modules.registry
+from odoo.tools import config as odoo_config
+
+payload = json.loads(sys.stdin.read())
+odoo_config.parse_config(['-c', '/etc/odoo/odoo.conf', '--log-level=critical'])
+reg = odoo.modules.registry.Registry(payload['dbName'])
+with reg.cursor() as cr:
+    env = odoo.api.Environment(cr, 1, {})
+    admin = env['res.users'].browse(2)
+    admin.write({
+        'login': payload['adminLogin'],
+        'password': payload['adminPassword'],
+    })
+    if admin.partner_id:
+        admin.partner_id.write({
+            'email': payload['adminLogin'],
+            'phone': payload['phone'] or False,
+        })
+    company = env['res.company'].browse(1)
+    if company.exists():
+        company.write({
+            'name': payload['companyName'] or payload['dbName'],
+            'email': payload['adminLogin'],
+            'phone': payload['phone'] or False,
+        })
+    icp = env['ir.config_parameter']
+    icp.set_str('database.uuid', str(uuid.uuid1()))
+    icp.set_str('database.secret', str(uuid.uuid4()))
+    icp.set_str('database.expiration_date', '2099-12-31 23:59:59')
+    icp.set_str('web.base.url', payload['webBaseUrl'])
+    icp.set_str('web.base.url.freeze', 'True')
+    cr.commit()
+`;
+  const payloadJson = JSON.stringify({
+    dbName,
+    adminLogin,
+    adminPassword,
+    companyName: companyName || dbName,
+    phone: phone || '',
+    webBaseUrl: `https://${dbName}.${ODOO_BASE_DOMAIN}`,
+  });
+  const runnerPy = `import json, sys\nCODE = ${JSON.stringify(configPy)}\nsys.stdin = __import__('io').StringIO(${JSON.stringify(payloadJson)})\nexec(compile(CODE, '<clone_cfg>', 'exec'))\n`;
+  try {
+    await execDockerWithStdin(['exec', '-i', '-u', 'odoo', ODOO_APP_CONTAINER, 'python3', '-'], runnerPy);
+  } catch (err: any) {
+    throw new Error(`Failed to configure cloned database: ${err?.message || err}`);
+  }
 }
 
 async function createOdooDatabase(params: {
@@ -197,13 +309,24 @@ export async function provisionOdooTenant(userId: number, moduleIds: string[]): 
     if (!exists) {
       // اگر کاربر رمز خودش را از قبل ثبت کرده باشد، همان رمز روی دیتابیس جدید تنظیم میشود
       adminPassword = storedPassword || `Kv@${crypto.randomBytes(6).toString('hex')}!`;
-      await createOdooDatabase({
-        masterPwd,
-        dbName,
-        adminLogin,
-        adminPassword,
-        phone: user.mobile,
-      });
+      const hasTemplate = await tenantDbExists(ODOO_TEMPLATE_DB).catch(() => false);
+      if (hasTemplate) {
+        await cloneOdooTemplate({
+          dbName,
+          adminLogin,
+          adminPassword,
+          companyName: company.name || dbName,
+          phone: user.mobile,
+        });
+      } else {
+        await createOdooDatabase({
+          masterPwd,
+          dbName,
+          adminLogin,
+          adminPassword,
+          phone: user.mobile,
+        });
+      }
       company.erp_admin_password_enc = encryptSecret(adminPassword);
       db.save();
     }
