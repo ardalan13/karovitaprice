@@ -231,7 +231,7 @@ export function GatewayAndSmsAdminView() {
 
   const [smsForm, setSmsForm] = useState({
     apiKey: '',
-    lineNumber: '30007732',
+    lineNumber: '',
     sandbox: true,
     enabled: true,
     templates: {
@@ -397,7 +397,7 @@ export function GatewayAndSmsAdminView() {
 
           setSmsForm({
             apiKey: settingsRes.data.sms.apiKey || '',
-            lineNumber: settingsRes.data.sms.lineNumber || '30007732',
+            lineNumber: settingsRes.data.sms.lineNumber || '',
             sandbox: !!settingsRes.data.sms.sandbox,
             enabled: settingsRes.data.sms.enabled !== false,
             templates: {
@@ -1200,7 +1200,7 @@ export function GatewayAndSmsAdminView() {
                 </label>
                 <input
                   type="text"
-                  placeholder="30007732"
+                  placeholder="شماره خط ارسال"
                   value={smsForm.lineNumber}
                   onChange={e => setSmsForm({ ...smsForm, lineNumber: e.target.value })}
                   dir="ltr"

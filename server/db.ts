@@ -556,14 +556,14 @@ class Database {
       auto_verify: true,
     },
     sms: {
-      apiKey: process.env.SMS_IR_API_KEY || 'ocv39CACg6Vg3cg3DbY3mUwfOti7dktYUwksl3jA3Jt1qI0z',
-      lineNumber: process.env.SMS_IR_LINE_NUMBER || '30007732',
+      apiKey: process.env.SMS_IR_API_KEY || '',
+      lineNumber: process.env.SMS_IR_LINE_NUMBER || '',
       provider: 'sms_ir',
       enabled: true,
       auto_reminders_enabled: true,
       templates: {
         otp: {
-          id: Number(process.env.SMS_IR_TEMPLATE_ID) || 418155,
+          id: Number(process.env.SMS_IR_TEMPLATE_ID) || 0,
           enabled: true,
           title: 'کد احراز هویت و ورود یکبار مصرف (OTP)',
           description: 'ارسال فوری کد ورود ۵ رقمی کاربر با خطوط خدماتی بدون بلک‌لیست',
@@ -571,7 +571,7 @@ class Database {
           required_params: ['CODE'],
         },
         invoice_issued: {
-          id: Number(process.env.SMS_IR_TEMPLATE_INVOICE) || 418156,
+          id: Number(process.env.SMS_IR_TEMPLATE_INVOICE) || 0,
           enabled: true,
           title: 'صدور پیش‌فاکتور جدید و سفارش خرید',
           description: 'اطلاع‌رسانی صدور پیش‌فاکتور جدید و لینک تسویه حساب به کاربر',
@@ -579,7 +579,7 @@ class Database {
           required_params: ['CUSTOMER', 'ORDER', 'AMOUNT'],
         },
         sub_expiry_7days: {
-          id: Number(process.env.SMS_IR_TEMPLATE_EXPIRY_7) || 418157,
+          id: Number(process.env.SMS_IR_TEMPLATE_EXPIRY_7) || 0,
           enabled: true,
           title: 'یادآوری ۷ روز مانده به پایان اشتراک',
           description: 'ارسال هشدار تمدید اشتراک ۷ روز قبل از غیرفعال‌سازی دسترسی‌های سازمانی',
@@ -587,7 +587,7 @@ class Database {
           required_params: ['CUSTOMER', 'DAYS', 'TITLE'],
         },
         sub_expiry_3days: {
-          id: Number(process.env.SMS_IR_TEMPLATE_EXPIRY_3) || 418158,
+          id: Number(process.env.SMS_IR_TEMPLATE_EXPIRY_3) || 0,
           enabled: true,
           title: 'یادآوری فوری ۳ روز مانده به انقضای اشتراک',
           description: 'ارسال هشدار فوری تمدید اشتراک جهت جلوگیری از انقطاع سرویس‌ها',
@@ -595,7 +595,7 @@ class Database {
           required_params: ['CUSTOMER', 'DAYS', 'TITLE'],
         },
         ticket_created: {
-          id: Number(process.env.SMS_IR_TEMPLATE_TICKET) || 418159,
+          id: Number(process.env.SMS_IR_TEMPLATE_TICKET) || 0,
           enabled: true,
           title: 'ثبت و پیگیری تیکت پشتیبانی جدید',
           description: 'اطلاع‌رسانی شماره پیگیری و دریافت تیکت جدید به کاربر و کارشناس پشتیبانی',
@@ -603,7 +603,7 @@ class Database {
           required_params: ['CUSTOMER', 'TICKET', 'SUBJECT'],
         },
         payment_success: {
-          id: Number(process.env.SMS_IR_TEMPLATE_PAYMENT) || 418160,
+          id: Number(process.env.SMS_IR_TEMPLATE_PAYMENT) || 0,
           enabled: true,
           title: 'تسویه موفق فاکتور و تایید تراکنش شاپرک',
           description: 'ارسال شناسه پیگیری بانکی شاپرک و تایید فعال‌سازی سرویس پس از پرداخت آنلاین',
