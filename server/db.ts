@@ -360,8 +360,13 @@ export interface Partner {
   id: number;
   user_id: number;
   referral_code: string;
-  status: 'pending' | 'active' | 'inactive' | 'suspended' | 'rejected';
+  status: 'pending' | 'active' | 'inactive' | 'suspended' | 'rejected' | 'former';
   custom_commission_rate?: number | null;
+  // اسنپ‌شات اطلاعات کاربر در لحظه‌ی حذف/سابق شدن نماینده تا سوابق هرگز از دست نرود
+  former_name?: string | null;
+  former_mobile?: string | null;
+  former_at?: string | null;
+  former_reason?: string | null;
   bank_card_number?: string | null;
   iban?: string | null;
   account_holder?: string | null;
@@ -1306,6 +1311,21 @@ class Database {
     const user = this.getUserById(userId);
     if (!user) return false;
     const mobile = user.mobile;
+
+    // 0. نمایندگیِ این کاربر (در صورت وجود) نباید پاک شود؛ با حفظ سوابق به «نماینده سابق» تبدیل می‌شود
+    const userPartners = (this.partners || []).filter(p => p.user_id === userId);
+    if (userPartners.length > 0) {
+      const fullName = [user.first_name, user.last_name].filter(Boolean).join(' ').trim();
+      const archivedAt = new Date().toISOString();
+      userPartners.forEach(p => {
+        p.status = 'former';
+        p.former_name = fullName || p.former_name || `کاربر #${userId}`;
+        p.former_mobile = mobile || p.former_mobile || null;
+        p.former_at = archivedAt;
+        p.former_reason = p.former_reason || 'حذف کاربر از سامانه';
+        p.updated_at = archivedAt;
+      });
+    }
 
     // 1. Remove user from users array
     this.users = (this.users || []).filter(u => u.id !== userId);

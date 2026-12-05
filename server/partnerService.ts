@@ -57,6 +57,24 @@ export interface PartnerOrderContext {
   transaction?: Transaction | null;
 }
 
+/**
+ * اگر کاربرِ یک نماینده دیگر در سامانه وجود نداشته باشد (حذف شده) و وضعیت او هنوز
+ * به «سابق» تغییر نکرده، رکورد را به نماینده سابق تبدیل می‌کند تا در تب «نمایندگان»
+ * نمایش داده نشود و به «نمایندگان سابق» منتقل شود. سوابق (پورسانت، تسویه، زیرمجموعه)
+ * دست‌نخورده و قابل گزارش‌گیری باقی می‌ماند.
+ * @returns true اگر تغییری اعمال شد.
+ */
+function healFormerPartner(p: Partner): boolean {
+  if (p.status === 'former') return false;
+  if (db.getUserById(p.user_id)) return false;
+  const now = new Date().toISOString();
+  p.status = 'former';
+  p.former_name = p.former_name || `کاربر #${p.user_id}`;
+  p.former_at = p.former_at || now;
+  p.updated_at = now;
+  return true;
+}
+
 // ------------------------------------------------------------------
 // ابزارهای پایه
 // ------------------------------------------------------------------
@@ -313,6 +331,10 @@ export function getPendingPartners() {
 
 export function listPartners(filter?: { status?: Partner['status'] }): Partner[] {
   const items = [...(db.partners || [])];
+  // خودترمیمی: نمایندگانی که کاربرشان حذف شده ولی وضعیتشان به‌روز نشده، به «سابق» منتقل می‌شوند
+  let healed = false;
+  items.forEach(p => { if (healFormerPartner(p)) healed = true; });
+  if (healed) db.saveToFile();
   const filtered = filter?.status ? items.filter(p => p.status === filter.status) : items;
   return filtered.sort((a, b) => b.id - a.id);
 }
@@ -742,6 +764,8 @@ export function listPayouts(): Payout[] {
 export function getPartnerSummary(partnerId: number): PartnerSummary | null {
   const partner = getPartnerById(partnerId);
   if (!partner) return null;
+
+  if (healFormerPartner(partner)) db.saveToFile();
 
   const commissions = getCommissionsByPartner(partner.id);
   const balance = getPartnerBalance(partner.id);
