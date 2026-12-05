@@ -39,6 +39,7 @@ import { AdminSubscriptionsManagement } from './components/Admin/AdminSubscripti
 import { UserPartnerView } from './components/Partner/UserPartnerView';
 import { AdminPartnersManagement } from './components/Admin/AdminPartnersManagement';
 import { ThemeToggle } from './components/Common/ThemeToggle';
+import { NotificationBell } from './components/Common/NotificationBell';
 import { SalesPerformanceChart } from './components/Dashboard/SalesPerformanceChart';
 import './styles/app.css';
 
@@ -1580,6 +1581,7 @@ function Shell({ admin = false, tab, setTab, children, name, role, partnerTag = 
                 </a>
               )
             )}
+            <NotificationBell />
             <ThemeToggle />
           </div>
         </header>
