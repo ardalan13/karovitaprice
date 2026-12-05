@@ -1292,7 +1292,7 @@ export function AdminPartnersManagement() {
                                 {[r.first_name, r.last_name].filter(Boolean).join(' ') || `کاربر #${r.id}`}
                               </td>
                               <td style={{ padding: '8px', fontFamily: 'monospace', color: 'var(--text-muted)' }} dir="ltr">
-                                {r.mobile_masked || '—'}
+                                {r.mobile_masked || r.mobile || '—'}
                               </td>
                               <td style={{ padding: '8px', color: 'var(--text-main)' }}>
                                 {Number(r.paid_orders_count || 0).toLocaleString('fa-IR')}
