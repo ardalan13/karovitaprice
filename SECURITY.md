@@ -1,93 +1,85 @@
 # Security Best Practices for KaroVita Production
 
-## Environment Variables Protection
-- **Never commit** `.env` files to version control
-- Store sensitive credentials in environment-specific `.env` files
-- Use strong, unique passwords for database and Redis
+## محیط و متغیرها
+- فایل `.env` هرگز commit نمی‌شود (روی سرور در `/opt/karovitaprice/.env` است)
+- برای هر سرویس پسورد قوی و یکتا بگذارید
+- کلیدهایی مثل `JWT_SECRET`، کلید پیامک، کلید زیبال و کلید Web Push فقط در `.env` سرور باشند، نه در کد
 
-## Database Security
-- ✅ Foreign key constraints implemented
-- ✅ Database transactions for critical operations
-- ✅ Proper indexing to prevent slow queries
-- ✅ Mass assignment protection with `$guarded`
-- Use separate database user with minimal privileges
-- Enable MySQL slow query log for monitoring
+## داده‌ها
+- دادهٔ پنل یک فایل JSON است: `data/db.json` (و `data/vapid.json`)
+- دسترسی فایل را محدود نگه دارید (فقط کاربر سرویس) و آن‌ها را در git نگذارید (`.gitignore` شده‌اند)
+- پیش از هر deploy بکاپ فایل داده گرفته می‌شود (`DEPLOY.md` → بخش Backups)
+- بکاپ‌ها را جای جدا نگه دارید و بازیابی را دوره‌ای تست کنید
 
-## Authentication & Authorization
-- ✅ Rate limiting on authentication endpoints (5 attempts per minute)
-- ✅ OTP expiration and attempt limits (max 3 attempts)
-- ✅ Token expiration enforced (30 days)
-- ✅ Admin role protection from mass assignment
-- Consider implementing 2FA for admin accounts
+## احراز هویت و مجوزها
+- ✅ محدودیت نرخ روی مسیرهای OTP (درخواست و بررسی کد) با لیمیتر اختصاصی
+- ✅ انقضای توکن JWT (۳۰ روز)
+- ✅ بررسی نقش در مسیرهای ادمین
+- ✅ لاگ تلاش‌های ناموفق و عملیات مهم (audit log)
+- برای ادمین‌ها 2FA را در نظر بگیرید
 
-## API Security
-- ✅ CORS properly configured (no wildcards in production)
-- ✅ Rate limiting on all API routes (60/min users, 120/min admins)
-- ✅ Security headers middleware (XSS, Clickjacking, MIME sniffing)
-- ✅ Sensitive credentials not exposed to frontend
-- ✅ CSRF protection enabled
-- Enable HTTPS-only in production (HSTS headers)
+## API
+- ✅ محدودیت نرخ روی API (`server/rateLimiters.ts`)
+- ✅ هدرهای امنیتی با `helmet` (`server/securityHeaders.ts`)
+- ✅ CORS محدود (بدون wildcard در production)
+- ✅ اعتبارسنجی ورودی در مسیرها و سرویس‌ها
+- ✅ کلیدهای حساس (پیامک، زیبال) به فرانت‌اند فرستاده نمی‌شوند
+- HTTPS اجباری است (Caddy به‌صورت خودکار TLS می‌گیرد و ریدایرکت می‌کند)
 
-## Code Security
-- ✅ Database transactions for payment flows
-- ✅ Input validation via FormRequests
-- ✅ SQL injection prevention (Eloquent ORM)
-- ✅ Proper error handling without exposing stack traces
-- Regular dependency updates (`composer update`)
+## کد
+- ✅ مدیریت خطا بدون بیرون دادن stack trace به کاربر (`server/errorLogger.ts`)
+- ✅ لاگ کارایی و خطاها (`server/performanceLogger.ts`, `server/errorLogger.ts`)
+- به‌روزرسانی دوره‌ای وابستگی‌ها: `npm audit` / `npm outdated`
+- سکرت‌ها فقط از طریق `server/secrets.ts` خوانده می‌شوند
 
-## Infrastructure Security
-- Use firewall (UFW/iptables) - allow only 80, 443, 22
-- Disable root SSH login
-- Use SSH keys instead of passwords
-- Configure fail2ban for brute force protection
-- Keep server packages updated
-- Enable Redis password authentication
-- Regular security audits
+## زیرساخت
+- فایروال (UFW/iptables) — فقط ۸۰، ۴۴۳ و پورت SSH
+- ورود root با SSH غیرفعال، فقط کلید SSH
+- fail2ban برای جلوگیری از brute force
+- به‌روز نگه داشتن پکیج‌های سرور
+- پورت‌های داخلی (۳۰۰۰ پنل، ۸۰۶۹ Odoo) فقط روی localhost باز باشند — پابلیک با Caddy
+- ممیزی امنیتی دوره‌ای
 
-## Monitoring & Logging
-- ✅ Audit logs for all critical actions
-- ✅ Failed login attempt logging
-- Monitor Laravel logs: `storage/logs/laravel.log`
-- Set up log rotation
-- Monitor queue workers status
-- Track application performance (consider Laravel Telescope)
+## پایش و لاگ
+- ✅ لاگ عملیات مهم (audit log)
+- ✅ لاگ تلاش‌های ناموفق ورود
+- لاگ سرویس: `journalctl -u karovitaprice -f`
+- لاگ استقرار خودکار: `/var/log/karovitaprice-autodeploy.log`
+- rotate لاگ‌ها (logrotate)
+- پایش کارایی و خطاها (`server/performanceLogger.ts`)
 
-## Backup & Recovery
-- ✅ Backup script provided (`backup-database.sh`)
-- Schedule daily automated backups
-- Test restore procedures regularly
-- Store backups in separate location
-- Encrypt sensitive backup data
+## بکاپ و بازیابی
+- بکاپ `data/db.json` پیش از هر deploy (`DEPLOY.md`)
+- بکاپ کامل سرور طبق روال ops، دور از سرور اصلی
+- تست دوره‌ای بازیابی
+- رمزنگاری بکاپ‌های حساس
 
-## Regular Maintenance Tasks
-1. **Daily:**
-   - Check error logs
-   - Monitor queue workers
-   - Verify backup completion
+## کارهای دوره‌ای
+1. **روزانه:**
+   - بررسی لاگ خطاها
+   - بررسی وضعیت سرویس‌ها
+   - تأیید انجام بکاپ
 
-2. **Weekly:**
-   - Review audit logs for suspicious activity
-   - Check database performance
-   - Review security updates
+2. **هفتگی:**
+   - مرور audit log برای فعالیت مشکوک
+   - بررسی به‌روزرسانی‌های امنیتی
 
-3. **Monthly:**
-   - Test backup restore procedure
-   - Review and rotate API keys if needed
-   - Security audit of dependencies
-   - Performance optimization review
+3. **ماهانه:**
+   - تست بازیابی بکاپ
+   - چرخش کلیدها در صورت نیاز (`JWT_SECRET`, API keys)
+   - ممیزی وابستگی‌ها (`npm audit`)
 
-## Incident Response
-1. Isolate affected systems
-2. Check audit logs for unauthorized access
-3. Reset compromised credentials
-4. Notify affected users if data breach
-5. Patch vulnerability
-6. Review and update security procedures
+## واکنش به رخداد
+1. جداسازی سرویس آسیب‌دیده
+2. بررسی audit log برای دسترسی غیرمجاز
+3. تغییر اعتبارنامه‌های افشا‌شده
+4. اطلاع به کاربران در صورت افشای داده
+5. رفع آسیب‌پذیری
+6. بازبینی رویه‌های امنیتی
 
-## Compliance Checklist
-- [ ] Data encryption at rest and in transit
-- [ ] GDPR compliance (if applicable)
-- [ ] User data privacy policy
-- [ ] Secure password storage (bcrypt)
-- [ ] Audit trail for financial transactions
-- [ ] Regular security assessments
+## چک‌لیست انطباق
+- [ ] رمزنگاری داده در حال انتقال و ذخیره
+- [ ] سیاست حریم خصوصی کاربران
+- [ ] ذخیرهٔ امن رمز عبور (bcrypt)
+- [ ] ردگیری مالی تراکنش‌ها (audit trail)
+- [ ] ارزیابی‌های امنیتی دوره‌ای
