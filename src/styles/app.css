@@ -5617,6 +5617,312 @@ button:disabled {
   }
 }
 
+/* ---------- صفحه اعلان‌ها ---------- */
+.notif-page {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 24px 18px 44px;
+  direction: rtl;
+  text-align: right;
+}
+
+.notif-page-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.notif-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px !important;
+  background: var(--bg-surface-subtle) !important;
+  color: var(--text-secondary) !important;
+  border: 1px solid var(--border-color) !important;
+  border-radius: 10px !important;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.notif-back-btn:hover {
+  background: var(--blue-50) !important;
+  color: var(--blue-700) !important;
+}
+
+.notif-page-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.notif-page-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--blue-50);
+  color: var(--blue-700);
+}
+
+.notif-page-title h1 {
+  margin: 0;
+  font-size: 19px;
+  color: var(--text-main);
+}
+
+.notif-page-title p {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.notif-page-actions {
+  margin-right: auto;
+  display: flex;
+  gap: 8px;
+}
+
+.notif-page-actions .btn-primary,
+.notif-page-actions .btn-secondary {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+}
+
+.notif-page-filters {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.notif-seg {
+  display: inline-flex;
+  background: var(--bg-surface-subtle);
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  padding: 3px;
+  gap: 3px;
+}
+
+.notif-seg button {
+  border: 0 !important;
+  background: transparent !important;
+  color: var(--text-secondary) !important;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 6px 12px !important;
+  border-radius: 8px !important;
+  cursor: pointer;
+}
+
+.notif-seg button.active {
+  background: var(--blue-600) !important;
+  color: #ffffff !important;
+}
+
+.notif-type-select {
+  padding: 8px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  background: var(--bg-surface);
+  color: var(--text-main);
+  font-size: 12.5px;
+  font-family: inherit;
+}
+
+.notif-page-error {
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgba(230, 57, 70, 0.08);
+  border: 1px solid rgba(230, 57, 70, 0.28);
+  color: #b42318;
+  font-size: 12.5px;
+}
+
+.notif-page-list {
+  display: grid;
+  gap: 10px;
+}
+
+.notif-card {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 14px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+}
+
+.notif-card.unread {
+  border-right: 3px solid var(--blue-600);
+}
+
+.notif-card.priority-critical.unread {
+  border-right-color: #e63946;
+}
+
+.notif-card.priority-high.unread {
+  border-right-color: #f59e0b;
+}
+
+.notif-card-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  border-radius: 10px;
+  background: var(--bg-surface-subtle);
+  color: var(--text-secondary);
+}
+
+.notif-card.unread .notif-card-icon {
+  background: var(--blue-50);
+  color: var(--blue-700);
+}
+
+.notif-card-main {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+}
+
+.notif-card-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.notif-card-top b {
+  font-size: 13.5px;
+  color: var(--text-main);
+}
+
+.notif-card-type {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--bg-surface-subtle);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-color);
+}
+
+.notif-card-main p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.8;
+  color: var(--text-secondary);
+}
+
+.notif-card-meta {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.notif-prio {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-weight: 700;
+}
+
+.notif-prio.prio-high {
+  background: rgba(245, 158, 11, 0.14);
+  color: #b45309;
+}
+
+.notif-prio.prio-critical {
+  background: rgba(230, 57, 70, 0.12);
+  color: #b42318;
+}
+
+.notif-new {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--blue-50);
+  color: var(--blue-700);
+  font-weight: 700;
+}
+
+.notif-card-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.notif-mini-btn {
+  padding: 6px 10px !important;
+  font-size: 11.5px;
+  font-weight: 600;
+  border-radius: 8px !important;
+  border: 1px solid var(--border-color) !important;
+  background: var(--bg-surface-subtle) !important;
+  color: var(--text-secondary) !important;
+  cursor: pointer;
+}
+
+.notif-mini-btn.primary {
+  background: var(--blue-600) !important;
+  border-color: var(--blue-600) !important;
+  color: #ffffff !important;
+}
+
+.notif-page-empty {
+  display: grid;
+  place-items: center;
+  gap: 6px;
+  padding: 48px 20px;
+  border: 1px dashed var(--border-color);
+  border-radius: 14px;
+  background: var(--bg-surface);
+  color: var(--muted);
+  font-size: 12.5px;
+  text-align: center;
+}
+
+.notif-page-empty b {
+  color: var(--text-main);
+  font-size: 13.5px;
+}
+
+.notif-page-more {
+  display: flex;
+  justify-content: center;
+  margin-top: 16px;
+}
+
+@media (max-width: 700px) {
+  .notif-page-actions {
+    margin-right: 0;
+    width: 100%;
+  }
+
+  .notif-card {
+    flex-wrap: wrap;
+  }
+
+  .notif-card-actions {
+    flex-direction: row;
+    width: 100%;
+  }
+}
+
 /* ========================================================= */
 /* SALES PERFORMANCE RECHARTS WIDGET                         */
 /* ========================================================= */

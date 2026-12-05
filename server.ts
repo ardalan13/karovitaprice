@@ -8,6 +8,7 @@ import { initServerLogger, logServerError } from './server/errorLogger';
 import { applySecurityHeaders } from './server/securityHeaders';
 import { globalApiLimiter } from './server/rateLimiters';
 import { getHealthStatus } from './server/healthCheck';
+import { startNotificationScheduler } from './server/notificationScheduler';
 
 async function startServer() {
   initServerLogger();
@@ -95,6 +96,13 @@ async function startServer() {
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Server running on http://0.0.0.0:${PORT}`);
   });
+
+  // زمان‌بند هشدارهای زمانی مرکز اعلان (انقضا و سهمیه مصرف)
+  try {
+    startNotificationScheduler();
+  } catch (err) {
+    console.error('[NotificationScheduler] failed to start:', err);
+  }
 }
 
 startServer();
