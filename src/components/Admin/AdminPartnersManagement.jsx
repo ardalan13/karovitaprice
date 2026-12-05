@@ -710,7 +710,8 @@ export function AdminPartnersManagement() {
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.86rem' }}>
                 <thead>
                   <tr style={{ borderBottom: '1px solid var(--line)', color: 'var(--text-muted)', textAlign: 'right' }}>
-                    <th style={{ padding: '10px 8px' }}>نماینده</th>
+                    <th style={{ padding: '10px 8px' }}>نام نماینده</th>
+                    <th style={{ padding: '10px 8px' }}>شماره تماس</th>
                     <th style={{ padding: '10px 8px' }}>کد معرف</th>
                     <th style={{ padding: '10px 8px' }}>نرخ</th>
                     <th style={{ padding: '10px 8px' }}>زیرمجموعه</th>
@@ -731,9 +732,9 @@ export function AdminPartnersManagement() {
                       <tr key={p.id} style={{ borderBottom: '1px solid var(--line)' }}>
                         <td style={{ padding: '10px 8px' }}>
                           <div style={{ fontWeight: 600, color: 'var(--text-main)' }}>{name}</div>
-                          <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }} dir="ltr">
-                            {p.display_mobile || `UID: ${p.user_id}`}
-                          </div>
+                        </td>
+                        <td style={{ padding: '10px 8px', fontFamily: 'monospace', color: 'var(--text-main)' }} dir="ltr">
+                          {p.display_mobile || `UID: ${p.user_id}`}
                         </td>
                         <td style={{ padding: '10px 8px', fontFamily: 'monospace', fontWeight: 700, color: 'var(--text-main)' }} dir="ltr">
                           {p.referral_code}
@@ -1292,7 +1293,7 @@ export function AdminPartnersManagement() {
                                 {[r.first_name, r.last_name].filter(Boolean).join(' ') || `کاربر #${r.id}`}
                               </td>
                               <td style={{ padding: '8px', fontFamily: 'monospace', color: 'var(--text-muted)' }} dir="ltr">
-                                {r.mobile_masked || '—'}
+                                {r.mobile_masked || r.mobile || '—'}
                               </td>
                               <td style={{ padding: '8px', color: 'var(--text-main)' }}>
                                 {Number(r.paid_orders_count || 0).toLocaleString('fa-IR')}
