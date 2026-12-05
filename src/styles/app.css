@@ -6084,3 +6084,14 @@ select {
   border-color: #94a3b8;
   color: #0f172a;
 }
+
+/* وسط‌چین کردن مقادیر سرستون‌ها و سلول‌های همه جدول‌های سامانه (درخواست پنل مدیریت) */
+table th,
+table td {
+  text-align: center !important;
+}
+
+/* جداول شبکه‌ای (data-table) هم وسط‌چین شوند */
+.data-table > div {
+  text-align: center;
+}
