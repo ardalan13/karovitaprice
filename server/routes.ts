@@ -5472,9 +5472,15 @@ router.get('/admin/partners', authMiddleware, adminMiddleware, (req: Request, re
   // بنابراین PartnerSummary هم تخت می‌شود و هم نسخه تودرتوی آن حفظ می‌شود.
   const flatPartners = summaries.filter(Boolean).map(s => {
     const summary = s as NonNullable<typeof s>;
+    const partnerRow = summary.partner;
+    const u = summary.user as any;
+    const fullName = u ? [u.first_name, u.last_name].filter(Boolean).join(' ').trim() : '';
     return {
-      ...summary.partner,
-      user: summary.user,
+      ...partnerRow,
+      user: u,
+      // نام/موبایل قابل نمایش: از کاربر زنده؛ در غیر این صورت از اسنپ‌شات «نماینده سابق»
+      display_name: fullName || partnerRow.former_name || `کاربر #${partnerRow.user_id}`,
+      display_mobile: (u?.mobile) || partnerRow.former_mobile || null,
       summary: {
         referred_users_count: summary.referred_users_count,
         commissions_count: summary.commissions_count,

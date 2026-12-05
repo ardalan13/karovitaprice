@@ -17,6 +17,7 @@ import {
   UserPlus,
   Clock,
   XCircle,
+  Archive,
 } from 'lucide-react';
 import { api } from '../../services/api';
 
@@ -29,6 +30,7 @@ const PARTNER_STATUS_MAP = {
   inactive: { label: 'غیرفعال', bg: 'rgba(100, 116, 139, 0.14)', color: '#64748b' },
   suspended: { label: 'معلق', bg: 'rgba(239, 68, 68, 0.14)', color: '#dc2626' },
   rejected: { label: 'رد شده', bg: 'rgba(239, 68, 68, 0.14)', color: '#dc2626' },
+  former: { label: 'نماینده سابق', bg: 'rgba(100, 116, 139, 0.14)', color: '#64748b' },
 };
 
 const COMMISSION_STATUS_MAP = {
@@ -339,12 +341,15 @@ export function AdminPartnersManagement() {
     }
   };
 
-  const filteredPartners = partners.filter((p) => {
+  const activePartners = partners.filter((p) => p.status !== 'former');
+  const formerPartners = partners.filter((p) => p.status === 'former');
+
+  const filteredPartners = activePartners.filter((p) => {
     if (statusFilter !== 'all' && p.status !== statusFilter) return false;
     if (!searchQuery.trim()) return true;
     const q = searchQuery.trim().toLowerCase();
-    const userName = [p.user?.first_name, p.user?.last_name].filter(Boolean).join(' ').toLowerCase();
-    const mobile = (p.user?.mobile || '').toLowerCase();
+    const userName = (p.display_name || [p.user?.first_name, p.user?.last_name].filter(Boolean).join(' ')).toLowerCase();
+    const mobile = (p.display_mobile || '').toLowerCase();
     const code = (p.referral_code || '').toLowerCase();
     return (
       userName.includes(q) ||
@@ -355,9 +360,24 @@ export function AdminPartnersManagement() {
     );
   });
 
-  const totalActive = partners.filter((p) => p.status === 'active').length;
-  const totalAvailable = partners.reduce((s, p) => s + Number(p.summary?.available_for_payout || 0), 0);
-  const totalPaid = partners.reduce((s, p) => s + Number(p.summary?.total_paid_out || 0), 0);
+  const filteredFormerPartners = formerPartners.filter((p) => {
+    if (!searchQuery.trim()) return true;
+    const q = searchQuery.trim().toLowerCase();
+    const name = (p.display_name || p.former_name || '').toLowerCase();
+    const mobile = (p.former_mobile || '').toLowerCase();
+    const code = (p.referral_code || '').toLowerCase();
+    return (
+      name.includes(q) ||
+      mobile.includes(q) ||
+      code.includes(q) ||
+      String(p.user_id).includes(q) ||
+      String(p.id).includes(q)
+    );
+  });
+
+  const totalActive = activePartners.filter((p) => p.status === 'active').length;
+  const totalAvailable = activePartners.reduce((s, p) => s + Number(p.summary?.available_for_payout || 0), 0);
+  const totalPaid = activePartners.reduce((s, p) => s + Number(p.summary?.total_paid_out || 0), 0);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
@@ -447,7 +467,16 @@ export function AdminPartnersManagement() {
             style={{ padding: '9px 16px', borderRadius: '10px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
           >
             <Users size={16} />
-            <span>نمایندگان ({partners.length.toLocaleString('fa-IR')})</span>
+            <span>نمایندگان ({activePartners.length.toLocaleString('fa-IR')})</span>
+          </button>
+          <button
+            type="button"
+            className={subTab === 'former' ? 'btn-primary' : 'btn-secondary'}
+            onClick={() => setSubTab('former')}
+            style={{ padding: '9px 16px', borderRadius: '10px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+          >
+            <Archive size={16} />
+            <span>نمایندگان سابق ({formerPartners.length.toLocaleString('fa-IR')})</span>
           </button>
           <button
             type="button"
@@ -496,7 +525,7 @@ export function AdminPartnersManagement() {
         <div className="stat">
           <span><Award /></span>
           <div>
-            <b>{partners.length.toLocaleString('fa-IR')}</b>
+            <b>{activePartners.length.toLocaleString('fa-IR')}</b>
             <small>کل نمایندگان</small>
           </div>
         </div>
@@ -693,7 +722,7 @@ export function AdminPartnersManagement() {
                 </thead>
                 <tbody>
                   {filteredPartners.map((p) => {
-                    const name = [p.user?.first_name, p.user?.last_name].filter(Boolean).join(' ') || `کاربر #${p.user_id}`;
+                    const name = p.display_name || [p.user?.first_name, p.user?.last_name].filter(Boolean).join(' ') || `کاربر #${p.user_id}`;
                     const rate =
                       p.custom_commission_rate !== null && p.custom_commission_rate !== undefined
                         ? `${Number(p.custom_commission_rate).toLocaleString('fa-IR')}٪ (اختصاصی)`
@@ -703,7 +732,7 @@ export function AdminPartnersManagement() {
                         <td style={{ padding: '10px 8px' }}>
                           <div style={{ fontWeight: 600, color: 'var(--text-main)' }}>{name}</div>
                           <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }} dir="ltr">
-                            {p.user?.mobile || `UID: ${p.user_id}`}
+                            {p.display_mobile || `UID: ${p.user_id}`}
                           </div>
                         </td>
                         <td style={{ padding: '10px 8px', fontFamily: 'monospace', fontWeight: 700, color: 'var(--text-main)' }} dir="ltr">
@@ -721,6 +750,103 @@ export function AdminPartnersManagement() {
                         </td>
                         <td style={{ padding: '10px 8px' }}>
                           <StatusPill status={p.status} map={PARTNER_STATUS_MAP} />
+                        </td>
+                        <td style={{ padding: '10px 8px' }}>
+                          <button
+                            type="button"
+                            className="btn-secondary"
+                            onClick={() => openPartnerDetail(p.id)}
+                            style={{ padding: '6px 12px', borderRadius: '8px', display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '0.82rem' }}
+                          >
+                            <Eye size={14} />
+                            <span>مدیریت</span>
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Tab 1b: Former Partners (نمایندگان سابق) */}
+      {subTab === 'former' && (
+        <div className="panel" style={{ padding: '20px', borderRadius: '14px', border: '1px solid var(--line)' }}>
+          <div style={{ marginBottom: '16px' }}>
+            <h3 style={{ margin: 0, color: 'var(--text-main)', fontSize: '1.02rem' }}>نمایندگان سابق</h3>
+            <p style={{ margin: '4px 0 0', fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+              کاربرانی که از سامانه حذف شده‌اند، اما سوابق نمایندگی‌شان (پورسانت، تسویه و زیرمجموعه) کامل حفظ شده است. با دکمه «مدیریت» سوابق هر نماینده سابق قابل مشاهده است.
+            </p>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flex: '1 1 260px', maxWidth: '400px', marginBottom: '16px' }}>
+            <Search size={16} color="var(--text-muted)" />
+            <input
+              type="text"
+              className="form-input"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="جستجو با نام، موبایل، کد معرف یا شناسه..."
+              style={{ width: '100%' }}
+            />
+          </div>
+
+          {loading ? (
+            <div style={{ padding: '32px', textAlign: 'center', color: 'var(--text-muted)' }}>
+              در حال بارگذاری لیست نمایندگان سابق...
+            </div>
+          ) : filteredFormerPartners.length === 0 ? (
+            <div style={{ padding: '32px', textAlign: 'center', color: 'var(--text-muted)' }}>
+              نماینده سابقی مطابق فیلتر فعلی یافت نشد.
+            </div>
+          ) : (
+            <div style={{ overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.86rem' }}>
+                <thead>
+                  <tr style={{ borderBottom: '1px solid var(--line)', color: 'var(--text-muted)', textAlign: 'right' }}>
+                    <th style={{ padding: '10px 8px' }}>نماینده</th>
+                    <th style={{ padding: '10px 8px' }}>کد معرف</th>
+                    <th style={{ padding: '10px 8px' }}>نرخ</th>
+                    <th style={{ padding: '10px 8px' }}>زیرمجموعه</th>
+                    <th style={{ padding: '10px 8px' }}>قابل تسویه</th>
+                    <th style={{ padding: '10px 8px' }}>تسویه‌شده</th>
+                    <th style={{ padding: '10px 8px' }}>تاریخ حذف</th>
+                    <th style={{ padding: '10px 8px' }}>عملیات</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredFormerPartners.map((p) => {
+                    const name = p.display_name || p.former_name || `کاربر #${p.user_id}`;
+                    const rate =
+                      p.custom_commission_rate !== null && p.custom_commission_rate !== undefined
+                        ? `${Number(p.custom_commission_rate).toLocaleString('fa-IR')}٪ (اختصاصی)`
+                        : `${Number(settings.default_commission_rate).toLocaleString('fa-IR')}٪`;
+                    return (
+                      <tr key={p.id} style={{ borderBottom: '1px solid var(--line)' }}>
+                        <td style={{ padding: '10px 8px' }}>
+                          <div style={{ fontWeight: 600, color: 'var(--text-main)' }}>{name}</div>
+                          <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }} dir="ltr">
+                            {p.former_mobile || `UID: ${p.user_id}`}
+                          </div>
+                        </td>
+                        <td style={{ padding: '10px 8px', fontFamily: 'monospace', fontWeight: 700, color: 'var(--text-main)' }} dir="ltr">
+                          {p.referral_code}
+                        </td>
+                        <td style={{ padding: '10px 8px', color: 'var(--text-main)' }}>{rate}</td>
+                        <td style={{ padding: '10px 8px', color: 'var(--text-main)' }}>
+                          {Number(p.summary?.referred_users_count || 0).toLocaleString('fa-IR')}
+                        </td>
+                        <td style={{ padding: '10px 8px', fontWeight: 700, color: '#059669' }}>
+                          {money(p.summary?.available_for_payout || 0)}
+                        </td>
+                        <td style={{ padding: '10px 8px', color: 'var(--text-main)' }}>
+                          {money(p.summary?.total_paid_out || 0)}
+                        </td>
+                        <td style={{ padding: '10px 8px', color: 'var(--text-muted)' }}>
+                          {formatDate(p.former_at)}
                         </td>
                         <td style={{ padding: '10px 8px' }}>
                           <button
@@ -1042,6 +1168,7 @@ export function AdminPartnersManagement() {
                             <option value="inactive">غیرفعال</option>
                             <option value="suspended">معلق</option>
                             <option value="rejected">رد شده</option>
+                            <option value="former">نماینده سابق</option>
                           </select>
                         </label>
                         <label style={{ display: 'flex', flexDirection: 'column', gap: '6px', fontSize: '0.86rem', color: 'var(--text-main)' }}>
