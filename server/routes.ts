@@ -294,8 +294,10 @@ router.post('/auth/otp/verify', otpVerifyLimiter, (req: Request, res: Response) 
   otp.status = 'verified';
 
   let user = db.getUserByMobile(mobile);
+  let isBrandNewUser = false;
   if (!user) {
     user = db.createUser(mobile);
+    isBrandNewUser = true;
   } else {
     user.mobile_verified_at = new Date().toISOString();
     // If the user was previously soft-deleted, reactivate account upon verified login
@@ -320,6 +322,36 @@ router.post('/auth/otp/verify', otpVerifyLimiter, (req: Request, res: Response) 
       });
       db.save();
     }
+  }
+
+  // ----------------------------------------------------------------
+  // خودکارسازی معرفی (Referral):
+  // اگر کاربر از طریق لینک حاوی کد معرف وارد شده باشد (frontend کد را در
+  // localStorage نگه می‌دارد و در این درخواست می‌فرستد) و هنوز زیرمجموعه
+  // کسی نشده باشد، همین‌جا خودکار ثبت می‌شود؛ بدون نیاز به هیچ کلیکی.
+  // ----------------------------------------------------------------
+  const referralOutcome: { attempted: boolean; applied: boolean; message: string | null } = {
+    attempted: false,
+    applied: false,
+    message: null,
+  };
+  const incomingRefCode = String(req.body.referral_code || req.body.ref || '').trim();
+  if (incomingRefCode && isBrandNewUser) {
+    referralOutcome.attempted = true;
+    try {
+      const referralRes = registerReferral(user.id, incomingRefCode);
+      referralOutcome.applied = referralRes.success;
+      referralOutcome.message = referralRes.message;
+    } catch (err: any) {
+      // هرگز نباید ورود کاربر را به خاطر خطای معرفی خراب کند
+      console.warn('[REFERRAL AUTO-APPLY WARNING]', err?.message);
+      referralOutcome.message = 'خطا در ثبت خودکار کد معرف.';
+    }
+  } else if (incomingRefCode && !isBrandNewUser) {
+    // کاربر از قبل حساب داشته؛ ثبت فقط از طریق فرم دستی «کد معرف دارید؟» انجام می‌شود.
+    referralOutcome.attempted = true;
+    referralOutcome.applied = false;
+    referralOutcome.message = 'حساب شما از قبل ثبت شده است؛ برای ثبت کد معرف از فرم دستی استفاده کنید.';
   }
 
   const token = jwt.sign({ sub: user.id }, JWT_SECRET, { expiresIn: '30d' });
@@ -351,6 +383,7 @@ router.post('/auth/otp/verify', otpVerifyLimiter, (req: Request, res: Response) 
     token_type: 'Bearer',
     expires_in: 3600 * 24 * cookieExpireDays,
     has_subdomain: hasSubdomain,
+    referral: referralOutcome,
     user: {
       ...user,
       has_subscription: hasSub,

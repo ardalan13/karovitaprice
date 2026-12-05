@@ -201,11 +201,31 @@ function Auth({ defaultIntent }) {
     try {
       setLoading(true);
       setError('');
+
+      // کد معرف معلق (از لینک رفرال ?ref=...) در صورت وجود به سرور ارسال می‌شود
+      // تا اگر کاربر تازه‌وارد باشد، خودکار زیرمجموعه صاحب کد شود.
+      let pendingRefCode = '';
+      try {
+        pendingRefCode = (localStorage.getItem('karovita_pending_ref') || '').trim();
+      } catch {}
+      const verifyPayload = { mobile: cleanMobile, code: cleanCode };
+      if (pendingRefCode) verifyPayload.referral_code = pendingRefCode;
+
       const r = await api('/auth/otp/verify', {
         method: 'POST',
-        body: JSON.stringify({ mobile: cleanMobile, code: cleanCode }),
+        body: JSON.stringify(verifyPayload),
       });
-      
+
+      // اگر سرور کد معرف را خودکار ثبت کرد، کد معلق دیگر لازم نیست.
+      // اگر ثبت نشد (کاربر از قبل حساب داشته)، کد باقی می‌ماند تا فرم دستی آن را پیش‌پر کند.
+      if (r?.referral?.applied) {
+        try {
+          localStorage.removeItem('karovita_pending_ref');
+          localStorage.setItem('karovita_referral_notice', 'کد معرف با موفقیت ثبت شد و شما به زیرمجموعه‌های این نماینده اضافه شدید.');
+        } catch {}
+      }
+
+
       // Save auth token and user in Cookies & Storage
       saveAuthState(r.access_token || r.token, r.user);
       localStorage.setItem('draft_mobile', cleanMobile);

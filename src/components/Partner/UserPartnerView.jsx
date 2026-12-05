@@ -141,6 +141,17 @@ export function UserPartnerView() {
     loadPartnerData();
   }, [loadPartnerData]);
 
+  // نمایش یک‌بارهٔ پیام «کد معرف خودکار ثبت شد» (بعد از ثبت‌نام با لینک رفرال)
+  useEffect(() => {
+    try {
+      const notice = localStorage.getItem('karovita_referral_notice');
+      if (notice) {
+        localStorage.removeItem('karovita_referral_notice');
+        showToast(notice);
+      }
+    } catch {}
+  }, []);
+
   const handleRegisterPartner = async () => {
     setRegistering(true);
     setError('');
