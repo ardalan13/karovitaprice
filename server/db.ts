@@ -356,6 +356,53 @@ export interface PushSubscriptionItem {
   updated_at: string;
 }
 
+export type NotificationType =
+  | 'release_update'
+  | 'payment_pending'
+  | 'payment_success'
+  | 'payment_failed'
+  | 'partner_approved'
+  | 'partner_rejected'
+  | 'trial_started'
+  | 'trial_expiring'
+  | 'trial_expired'
+  | 'subscription_expiring'
+  | 'subscription_expired'
+  | 'usage_threshold'
+  | 'commission_earned'
+  | 'payout_paid'
+  | 'erp_ready'
+  | 'ticket_reply'
+  | 'system';
+
+export interface NotificationItem {
+  id: number;
+  user_id: number | null; // null یعنی پیام سراسری، ولی در عمل برای هر کاربر یک رکورد جدا ساخته میشود
+  type: NotificationType | string;
+  title: string;
+  body?: string | null;
+  link?: string | null;
+  priority: 'normal' | 'high' | 'critical';
+  meta?: Record<string, any> | null;
+  dedupe_key?: string | null; // کلید یکتایی برای جلوگیری از تکرار یک پیام
+  read_at: string | null;
+  created_at: string;
+  updated_at?: string;
+  deleted_at?: string | null;
+}
+
+export type NotificationInput = {
+  user_id: number | null;
+  type: NotificationType | string;
+  title: string;
+  body?: string | null;
+  link?: string | null;
+  priority?: 'normal' | 'high' | 'critical';
+  meta?: Record<string, any> | null;
+  dedupe_key?: string | null;
+  created_at?: string;
+};
+
 export interface Partner {
   id: number;
   user_id: number;
@@ -437,8 +484,10 @@ class Database {
   private nextPartnerId = 1;
   private nextCommissionId = 1;
   private nextPayoutId = 1;
+  private nextNotificationId = 1;
 
   public pushSubscriptions: PushSubscriptionItem[] = [];
+  public notifications: NotificationItem[] = [];
   public partners: Partner[] = [];
   public commissions: Commission[] = [];
   public payouts: Payout[] = [];
@@ -716,6 +765,7 @@ class Database {
         nextPartnerId: this.nextPartnerId,
         nextCommissionId: this.nextCommissionId,
         nextPayoutId: this.nextPayoutId,
+        nextNotificationId: this.nextNotificationId,
         users: this.users,
         companies: this.companies,
         packages: this.packages,
@@ -731,6 +781,7 @@ class Database {
         ticketHistories: this.ticketHistories,
         auditLogs: this.auditLogs,
         pushSubscriptions: this.pushSubscriptions,
+        notifications: this.notifications,
         erpModules: this.erpModules,
         industryPresets: this.industryPresets,
         coupons: this.coupons,
@@ -774,6 +825,7 @@ class Database {
           if (data.ticketHistories && Array.isArray(data.ticketHistories)) this.ticketHistories = data.ticketHistories;
           if (data.auditLogs && Array.isArray(data.auditLogs)) this.auditLogs = data.auditLogs;
           if (data.pushSubscriptions && Array.isArray(data.pushSubscriptions)) this.pushSubscriptions = data.pushSubscriptions;
+          if (data.notifications && Array.isArray(data.notifications)) this.notifications = data.notifications;
 
           if (data.erpModules && Array.isArray(data.erpModules) && data.erpModules.length > 0) {
             const initialMap = new Map(INITIAL_ERP_MODULES.map(m => [m.id, m]));
@@ -858,6 +910,11 @@ class Database {
           if (data.nextPartnerId) this.nextPartnerId = data.nextPartnerId;
           if (data.nextCommissionId) this.nextCommissionId = data.nextCommissionId;
           if (data.nextPayoutId) this.nextPayoutId = data.nextPayoutId;
+          if (data.nextNotificationId) {
+            this.nextNotificationId = data.nextNotificationId;
+          } else if (this.notifications.length > 0) {
+            this.nextNotificationId = Math.max(...this.notifications.map(n => Number(n.id) || 0)) + 1;
+          }
           return;
         }
       }
@@ -1357,6 +1414,9 @@ class Database {
 
     // 8. Remove push subscriptions
     this.pushSubscriptions = (this.pushSubscriptions || []).filter(ps => ps.user_id !== userId);
+
+    // 8.1 Remove notifications
+    this.notifications = (this.notifications || []).filter(n => n.user_id !== userId);
 
     // 9. Persist changes to disk
     this.saveToFile();
@@ -2164,6 +2224,132 @@ class Database {
 
   getAllPushSubscriptions(): PushSubscriptionItem[] {
     return this.pushSubscriptions;
+  }
+
+  // ---------------------------------------------------------------
+  // Notification Helpers (مرکز اعلانهای درون‌برنامه‌ای)
+  // ---------------------------------------------------------------
+  private pushNotification(data: NotificationInput, persist = true): NotificationItem | null {
+    if (data.dedupe_key && (this.notifications || []).some(n => n.dedupe_key === data.dedupe_key)) {
+      return null; // این پیام قبلاً ساخته شده است
+    }
+    const now = new Date().toISOString();
+    const item: NotificationItem = {
+      id: this.nextNotificationId++,
+      user_id: data.user_id ?? null,
+      type: data.type,
+      title: data.title,
+      body: data.body ?? null,
+      link: data.link ?? null,
+      priority: data.priority || 'normal',
+      meta: data.meta || null,
+      dedupe_key: data.dedupe_key || null,
+      read_at: null,
+      created_at: data.created_at || now,
+      updated_at: now,
+      deleted_at: null,
+    };
+    this.notifications.push(item);
+    if (data.user_id !== null && data.user_id !== undefined) {
+      this.pruneNotifications(data.user_id);
+    }
+    if (persist) this.saveToFile();
+    return item;
+  }
+
+  createNotification(data: NotificationInput): NotificationItem | null {
+    return this.pushNotification(data, true);
+  }
+
+  // ارسال یک پیام سراسری به فهرست کاربران (برای هر کاربر یک رکورد مستقل)
+  broadcastNotification(userIds: number[], data: Omit<NotificationInput, 'user_id'>): number {
+    const unique = Array.from(new Set((userIds || []).filter(id => Number.isFinite(Number(id)))));
+    const createdIds: number[] = [];
+    for (const userId of unique) {
+      const item = this.pushNotification({
+        ...data,
+        user_id: userId,
+        dedupe_key: data.dedupe_key ? `${data.dedupe_key}:${userId}` : null,
+      }, false);
+      if (item) createdIds.push(item.id);
+    }
+    if (createdIds.length > 0) this.saveToFile();
+    return createdIds.length;
+  }
+
+  // سقف نگهداری اعلان‌های هر کاربر تا حجم دیتابیس کنترل شود
+  private pruneNotifications(userId: number, keep = 200): void {
+    const mine = (this.notifications || []).filter(n => n.user_id === userId);
+    if (mine.length <= keep) return;
+    const dropIds = new Set(
+      mine
+        .slice()
+        .sort((a, b) => (a.created_at < b.created_at ? -1 : 1))
+        .slice(0, mine.length - keep)
+        .map(n => n.id)
+    );
+    this.notifications = this.notifications.filter(n => !dropIds.has(n.id));
+  }
+
+  getNotifications(options: {
+    user_id: number;
+    unread_only?: boolean;
+    unread_first?: boolean;
+    type?: string;
+    limit?: number;
+    offset?: number;
+  }): { items: NotificationItem[]; total: number; unread: number } {
+    const all = (this.notifications || []).filter(n => n.user_id === options.user_id && !n.deleted_at);
+    const unread = all.filter(n => !n.read_at).length;
+    let list = options.unread_only ? all.filter(n => !n.read_at) : all.slice();
+    if (options.type) list = list.filter(n => n.type === options.type);
+
+    const rank = (n: NotificationItem) => (n.priority === 'critical' ? 0 : n.priority === 'high' ? 1 : 2);
+    list.sort((a, b) => {
+      if (options.unread_first) {
+        const ua = a.read_at ? 1 : 0;
+        const ub = b.read_at ? 1 : 0;
+        if (ua !== ub) return ua - ub;
+        const ra = rank(a);
+        const rb = rank(b);
+        if (ra !== rb) return ra - rb;
+      }
+      return a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0;
+    });
+
+    const total = list.length;
+    const offset = options.offset && options.offset > 0 ? options.offset : 0;
+    const limit = options.limit && options.limit > 0 ? options.limit : 20;
+    return { items: list.slice(offset, offset + limit), total, unread };
+  }
+
+  countUnreadNotifications(userId: number): number {
+    return (this.notifications || []).filter(n => n.user_id === userId && !n.read_at && !n.deleted_at).length;
+  }
+
+  markNotificationRead(id: number, userId: number): NotificationItem | null {
+    const item = (this.notifications || []).find(n => n.id === id && n.user_id === userId);
+    if (!item) return null;
+    if (!item.read_at) {
+      item.read_at = new Date().toISOString();
+      item.updated_at = item.read_at;
+      this.saveToFile();
+    }
+    return item;
+  }
+
+  markAllNotificationsRead(userId: number): number {
+    const now = new Date().toISOString();
+    let count = 0;
+    for (const n of this.notifications || []) {
+      if (n.user_id === userId && !n.read_at && !n.deleted_at) {
+        n.read_at = now;
+        n.updated_at = now;
+        count++;
+      }
+    }
+    if (count > 0) this.saveToFile();
+    return count;
   }
 
   allocatePartnerId(): number {

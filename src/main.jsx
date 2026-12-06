@@ -39,6 +39,8 @@ import { AdminSubscriptionsManagement } from './components/Admin/AdminSubscripti
 import { UserPartnerView } from './components/Partner/UserPartnerView';
 import { AdminPartnersManagement } from './components/Admin/AdminPartnersManagement';
 import { ThemeToggle } from './components/Common/ThemeToggle';
+import { NotificationBell } from './components/Common/NotificationBell';
+import { NotificationsPage } from './components/Notifications/NotificationsPage';
 import { SalesPerformanceChart } from './components/Dashboard/SalesPerformanceChart';
 import './styles/app.css';
 
@@ -1580,6 +1582,7 @@ function Shell({ admin = false, tab, setTab, children, name, role, partnerTag = 
                 </a>
               )
             )}
+            <NotificationBell />
             <ThemeToggle />
           </div>
         </header>
@@ -2827,6 +2830,7 @@ function App() {
         <Route path="/onboarding/company" element={<Guard><Company /></Guard>} />
         <Route path="/plans" element={<Guard><Plans /></Guard>} />
         <Route path="/dashboard" element={<Guard><Dashboard /></Guard>} />
+        <Route path="/notifications" element={<Guard><NotificationsPage /></Guard>} />
         <Route path="/workspace/:id" element={<Guard><WorkspaceRoute /></Guard>} />
         <Route path="/admin" element={<AdminGuard><Admin /></AdminGuard>} />
         <Route path="*" element={<Navigate to="/" />} />
