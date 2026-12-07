@@ -223,6 +223,9 @@ export function PartnerContractModal({ onClose, onAccepted, viewOnly = false }) 
                   border: '1px solid var(--border-color)',
                   borderRadius: '12px',
                   overflow: 'hidden',
+                  // کلید باگ: بدون flexShrink:0 این بلوک در چیدمان فلکس والد
+                  // فشرده می‌شد و با overflow:hidden بقیه بندها بریده می‌شدند.
+                  flexShrink: 0,
                 }}
               >
                 {(contract.clauses || []).map((c, idx) => (
