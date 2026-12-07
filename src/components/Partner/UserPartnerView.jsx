@@ -17,6 +17,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { api } from '../../services/api';
+import { PartnerContractModal } from './PartnerContractModal';
 
 const money = (n) => Number(n || 0).toLocaleString('fa-IR') + ' تومان';
 const formatDate = (d) => (d ? new Date(d).toLocaleDateString('fa-IR') : '—');
@@ -76,8 +77,14 @@ export function UserPartnerView() {
   const [activeSubTab, setActiveSubTab] = useState('commissions'); // commissions | referrals | payouts | bank
   const [commissionFilter, setCommissionFilter] = useState('all');
 
-  const [registering, setRegistering] = useState(false);
   const [copiedKey, setCopiedKey] = useState('');
+  const [showContractModal, setShowContractModal] = useState(false);
+  const [contractViewOnly, setContractViewOnly] = useState(false);
+
+  const openContract = (viewOnly = false) => {
+    setContractViewOnly(viewOnly);
+    setShowContractModal(true);
+  };
 
   // Bank form
   const [bankCard, setBankCard] = useState('');
@@ -152,18 +159,17 @@ export function UserPartnerView() {
     } catch {}
   }, []);
 
-  const handleRegisterPartner = async () => {
-    setRegistering(true);
+  // ارسال درخواست نمایندگی: ابتدا متن قرارداد در پاپ‌آپ نمایش داده می‌شود و
+  // فقط پس از پذیرش صریح کاربر، درخواست به سرور ارسال می‌گردد.
+  const handleRegisterPartner = () => {
     setError('');
-    try {
-      const res = await api('/partner/register', { method: 'POST' });
-      showToast(res?.message || 'درخواست نمایندگی شما ثبت و برای تایید مدیریت ارسال شد.');
-      await loadPartnerData();
-    } catch (err) {
-      showToast(err.message || 'خطا در ثبت درخواست نمایندگی', 'error');
-    } finally {
-      setRegistering(false);
-    }
+    openContract(false);
+  };
+
+  const handleContractAccepted = async (res) => {
+    setShowContractModal(false);
+    showToast(res?.message || 'قرارداد پذیرفته شد و درخواست نمایندگی شما ثبت گردید.');
+    await loadPartnerData();
   };
 
   const handleSaveBankInfo = async (e) => {
@@ -270,6 +276,14 @@ export function UserPartnerView() {
           <AlertCircle size={18} />
           <span>{error}</span>
         </div>
+      )}
+
+      {showContractModal && (
+        <PartnerContractModal
+          viewOnly={contractViewOnly}
+          onClose={() => setShowContractModal(false)}
+          onAccepted={handleContractAccepted}
+        />
       )}
 
       {/* Referral Application Box (only if user has no referredBy yet) */}
@@ -384,23 +398,27 @@ export function UserPartnerView() {
               سیستم نمایندگی در حال حاضر توسط مدیریت غیرفعال شده است.
             </div>
           ) : (
-            <button
-              type="button"
-              className="btn-primary"
-              onClick={handleRegisterPartner}
-              disabled={registering}
-              style={{
-                padding: '12px 26px',
-                borderRadius: '12px',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '8px',
-                fontSize: '0.95rem',
-              }}
-            >
-              <Sparkles size={18} />
-              <span>{registering ? 'در حال ارسال درخواست...' : 'ارسال درخواست نمایندگی و همکاری در فروش'}</span>
-            </button>
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px' }}>
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={handleRegisterPartner}
+                style={{
+                  padding: '12px 26px',
+                  borderRadius: '12px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  fontSize: '0.95rem',
+                }}
+              >
+                <Sparkles size={18} />
+                <span>مطالعه قرارداد و ارسال درخواست نمایندگی</span>
+              </button>
+              <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                پیش از ثبت درخواست، متن قرارداد همکاری در فروش نمایش داده می‌شود و باید آن را بپذیرید.
+              </span>
+            </div>
           )}
         </div>
       ) : partner.status === 'pending' ? (
@@ -438,6 +456,31 @@ export function UserPartnerView() {
           </p>
           <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)', marginBottom: '18px' }}>
             تاریخ ثبت درخواست: <b>{formatDate(partner.applied_at || partner.created_at)}</b>
+            {partner.contract_accepted_at && (
+              <>
+                <br />
+                قرارداد همکاری در فروش (نسخه {partner.contract_version || me?.contract?.current_version}) در تاریخ{' '}
+                <b>{formatDate(partner.contract_accepted_at)}</b> توسط شما پذیرفته و ثبت شده است.
+              </>
+            )}
+          </div>
+          <div style={{ display: 'flex', gap: '10px', justifyContent: 'center', flexWrap: 'wrap', marginBottom: '18px' }}>
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => openContract(true)}
+              style={{
+                padding: '9px 18px',
+                borderRadius: '10px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                fontSize: '0.86rem',
+              }}
+            >
+              <ShieldCheck size={15} />
+              <span>مشاهده قرارداد پذیرفته‌شده</span>
+            </button>
           </div>
           <button
             type="button"
@@ -497,7 +540,6 @@ export function UserPartnerView() {
             type="button"
             className="btn-primary"
             onClick={handleRegisterPartner}
-            disabled={registering}
             style={{
               padding: '10px 22px',
               borderRadius: '10px',
@@ -508,11 +550,75 @@ export function UserPartnerView() {
             }}
           >
             <RefreshCw size={16} />
-            <span>{registering ? 'در حال ارسال...' : 'ارسال مجدد درخواست نمایندگی'}</span>
+            <span>مطالعه قرارداد و ارسال مجدد درخواست نمایندگی</span>
           </button>
         </div>
       ) : (
         <>
+          {/* وضعیت پذیرش قرارداد نمایندگی */}
+          {me?.contract?.up_to_date ? (
+            <div
+              className="panel"
+              style={{
+                padding: '12px 16px',
+                borderRadius: '12px',
+                border: '1px solid var(--line)',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '10px',
+                flexWrap: 'wrap',
+              }}
+            >
+              <span style={{ fontSize: '0.84rem', color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: '7px' }}>
+                <ShieldCheck size={16} color="#059669" />
+                <span>
+                  قرارداد همکاری در فروش (نسخه <b>{me.contract.accepted_version}</b>) در تاریخ{' '}
+                  <b>{formatDate(me.contract.accepted_at)}</b> پذیرفته و ثبت شده است.
+                </span>
+              </span>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => openContract(true)}
+                style={{ padding: '7px 14px', borderRadius: '9px', fontSize: '0.84rem' }}
+              >
+                مشاهده متن قرارداد
+              </button>
+            </div>
+          ) : (
+            <div
+              className="panel"
+              style={{
+                padding: '14px 16px',
+                borderRadius: '12px',
+                border: '1px solid rgba(245, 158, 11, 0.35)',
+                background: 'rgba(245, 158, 11, 0.05)',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '10px',
+                flexWrap: 'wrap',
+              }}
+            >
+              <span style={{ fontSize: '0.86rem', color: 'var(--text-main)', display: 'inline-flex', alignItems: 'center', gap: '7px' }}>
+                <AlertCircle size={16} color="#d97706" />
+                <span>
+                  متن قرارداد همکاری در فروش به‌روزرسانی شده است؛ برای تداوم فعالیت نمایندگی، نسخه جدید را مطالعه و تأیید
+                  کنید.
+                </span>
+              </span>
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={() => openContract(false)}
+                style={{ padding: '8px 16px', borderRadius: '9px', fontSize: '0.85rem' }}
+              >
+                مشاهده و پذیرش قرارداد
+              </button>
+            </div>
+          )}
+
           {/* Header Card: Referral Code & Link */}
           <div
             className="panel"

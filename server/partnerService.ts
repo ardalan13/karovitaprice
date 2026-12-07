@@ -202,6 +202,14 @@ export function ensurePartnerForUser(
     custom_commission_rate?: number | null;
     initialStatus?: Partner['status'];
     adminUserId?: number | null;
+    /** سند پذیرش قرارداد نمایندگی — فقط در مسیر ثبت درخواست توسط خود کاربر پر می‌شود */
+    contract?: {
+      version: string;
+      accepted_at: string;
+      ip?: string | null;
+      hash?: string | null;
+      snapshot?: string | null;
+    } | null;
   }
 ): PartnerOperationResult<Partner> {
   const user = db.getUserById(userId);
@@ -214,6 +222,13 @@ export function ensurePartnerForUser(
 
   const existing = getPartnerByUserId(userId);
   if (existing) {
+    if (options?.contract) {
+      existing.contract_version = options.contract.version;
+      existing.contract_accepted_at = options.contract.accepted_at;
+      existing.contract_accepted_ip = options.contract.ip ?? null;
+      existing.contract_hash = options.contract.hash ?? null;
+      existing.contract_snapshot = options.contract.snapshot ?? null;
+    }
     if (options?.custom_commission_rate !== undefined) {
       existing.custom_commission_rate =
         options.custom_commission_rate === null
@@ -255,6 +270,11 @@ export function ensurePartnerForUser(
     account_holder: [user.first_name, user.last_name].filter(Boolean).join(' ') || null,
     notes: null,
     applied_at: now,
+    contract_version: options?.contract?.version ?? null,
+    contract_accepted_at: options?.contract?.accepted_at ?? null,
+    contract_accepted_ip: options?.contract?.ip ?? null,
+    contract_hash: options?.contract?.hash ?? null,
+    contract_snapshot: options?.contract?.snapshot ?? null,
     reviewed_at: targetStatus === 'active' ? now : null,
     reviewed_by: targetStatus === 'active' ? (options?.adminUserId ?? null) : null,
     rejection_reason: null,
