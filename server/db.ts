@@ -419,6 +419,12 @@ export interface Partner {
   account_holder?: string | null;
   notes?: string | null;
   applied_at?: string | null;
+  // سند پذیرش قرارداد نمایندگی (نسخه، زمان، IP و اسنپ‌شات هویتی طرف دوم)
+  contract_version?: string | null;
+  contract_accepted_at?: string | null;
+  contract_accepted_ip?: string | null;
+  contract_hash?: string | null;
+  contract_snapshot?: string | null;
   reviewed_at?: string | null;
   reviewed_by?: number | null;
   rejection_reason?: string | null;

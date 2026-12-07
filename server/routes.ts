@@ -79,6 +79,11 @@ import {
   getPendingPartners,
   isPartnerActive,
 } from './partnerService';
+import {
+  PARTNER_CONTRACT_VERSION,
+  buildPartnerContract,
+  buildPartnerContractSnapshot,
+} from './partnerContract';
 
 const JWT_SECRET = process.env.APP_KEY || 'secret_key_owj_abri_123';
 const router = Router();
@@ -5325,10 +5330,32 @@ router.get('/admin/gateways/health', authMiddleware, adminMiddleware, async (_re
 // ============================================================================
 
 // 1. Partner (User): Get my partner profile & summary
+router.get('/partner/contract', authMiddleware, (req: Request, res: Response) => {
+  const user = (req as any).user as User;
+  const partner = getPartnerByUserId(user.id);
+  const contract = buildPartnerContract(user);
+  const acceptedVersion = partner?.contract_version || null;
+  return res.json({
+    contract,
+    acceptance: {
+      accepted_version: acceptedVersion,
+      accepted_at: partner?.contract_accepted_at || null,
+      up_to_date: !!acceptedVersion && acceptedVersion === PARTNER_CONTRACT_VERSION,
+    },
+  });
+});
+
 router.get('/partner/me', authMiddleware, (req: Request, res: Response) => {
   const user = (req as any).user as User;
   const settings = getPartnerSettings();
   const partner = getPartnerByUserId(user.id);
+
+  const contractStatus = {
+    current_version: PARTNER_CONTRACT_VERSION,
+    accepted_version: partner?.contract_version || null,
+    accepted_at: partner?.contract_accepted_at || null,
+    up_to_date: !!partner?.contract_version && partner.contract_version === PARTNER_CONTRACT_VERSION,
+  };
 
   if (!partner) {
     return res.json({
@@ -5337,6 +5364,7 @@ router.get('/partner/me', authMiddleware, (req: Request, res: Response) => {
       partner_tag: null,
       settings,
       referred_by: user.referredBy ?? null,
+      contract: contractStatus,
       partner: null,
       summary: null,
     });
@@ -5350,12 +5378,14 @@ router.get('/partner/me', authMiddleware, (req: Request, res: Response) => {
     partner_tag: approved ? 'نماینده رسمی' : null,
     settings,
     referred_by: user.referredBy ?? null,
+    contract: contractStatus,
     partner,
     summary,
   });
 });
 
 // 2. Partner (User): Activate / register as partner (generates unique referral code)
+//    پذیرش متن قرارداد نمایندگی پیش از ثبت درخواست الزامی است (نسخه و اسنپ‌شات در سرور تولید می‌شود).
 router.post('/partner/register', authMiddleware, (req: Request, res: Response) => {
   const user = (req as any).user as User;
   const settings = getPartnerSettings();
@@ -5363,14 +5393,62 @@ router.post('/partner/register', authMiddleware, (req: Request, res: Response) =
     return res.status(403).json({ message: 'سیستم نمایندگی در حال حاضر غیرفعال است.' });
   }
 
-  const result = ensurePartnerForUser(user.id);
+  const contractAccepted = req.body?.contract_accepted;
+  if (contractAccepted !== true) {
+    return res.status(400).json({
+      message: 'برای ارسال درخواست نمایندگی، مطالعه و پذیرش متن قرارداد همکاری در فروش الزامی است.',
+      code: 'CONTRACT_NOT_ACCEPTED',
+    });
+  }
+
+  const submittedVersion = String(req.body?.contract_version || '').trim();
+  if (submittedVersion !== PARTNER_CONTRACT_VERSION) {
+    return res.status(409).json({
+      message: 'متن قرارداد همکاری به‌روزرسانی شده است؛ لطفاً نسخه جدید را مطالعه و مجدداً تأیید کنید.',
+      code: 'CONTRACT_VERSION_MISMATCH',
+      current_version: PARTNER_CONTRACT_VERSION,
+    });
+  }
+
+  const acceptedAt = new Date().toISOString();
+  const clientIp = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.ip || req.socket.remoteAddress || 'localhost';
+  const snapshot = buildPartnerContractSnapshot(user);
+
+  const result = ensurePartnerForUser(user.id, {
+    contract: {
+      version: snapshot.version,
+      accepted_at: acceptedAt,
+      ip: clientIp,
+      hash: snapshot.content_hash,
+      snapshot: JSON.stringify(snapshot),
+    },
+  });
   if (!result.success || !result.data) {
     return res.status(400).json({ message: result.message });
   }
 
+  logAudit({
+    req,
+    actionType: 'SECURITY_EVENT',
+    actionDescription: `پذیرش قرارداد نمایندگی (نسخه ${snapshot.version}) و ثبت درخواست همکاری در فروش`,
+    resourceType: 'partner_contract',
+    resourceId: result.data.id,
+    details: {
+      contract_version: snapshot.version,
+      contract_hash: snapshot.content_hash,
+      partner_status: result.data.status,
+      party_two: snapshot.party_two,
+    },
+  });
+
   return res.status(200).json({
     message: result.message,
     partner: result.data,
+    contract: {
+      accepted_version: snapshot.version,
+      accepted_at: acceptedAt,
+      content_hash: snapshot.content_hash,
+    },
     summary: getPartnerSummary(result.data.id),
   });
 });
