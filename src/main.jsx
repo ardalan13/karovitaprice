@@ -1486,9 +1486,9 @@ function Shell({ admin = false, tab, setTab, children, name, role, partnerTag = 
     ]
   ) : (
     (isSupport || userRole === 'admin') ? [
-      ['support', 'مدیریت تیکت‌های پشتیبانی', Headphones],
       ['overview', 'داشبورد', LayoutDashboard],
       ['payments', 'پرداخت‌ها', Receipt],
+      ['support', 'مدیریت تیکت‌های پشتیبانی', Headphones],
       ['partners', 'نمایندگی و کسب درآمد', Award],
       ['profile', 'تنظیمات حساب', Settings],
     ] : userNav
