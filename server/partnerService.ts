@@ -38,6 +38,8 @@ export interface PartnerOperationResult<T = any> {
   success: boolean;
   message: string;
   data?: T;
+  /** کد ماشین‌خوان برای خطاهای مشخص (مثلاً BANK_INFO_INCOMPLETE) */
+  code?: string;
 }
 
 export interface PartnerSummary {
@@ -661,6 +663,18 @@ export function getPartnerBalance(partnerId: number): {
 }
 
 /**
+ * اطلاعات حساب بانکی نماینده «کامل» تلقی می‌شود وقتی هم شماره کارت و هم شبا ثبت شده باشند.
+ * نکته مهم: account_holder در ساخت نماینده از روی نام کاربر پر می‌شود، پس معیار کامل‌بودن نیست.
+ */
+export function isPartnerBankInfoComplete(
+  partner: Pick<Partner, 'bank_card_number' | 'iban'>
+): boolean {
+  return Boolean(
+    String(partner.bank_card_number || '').trim() && String(partner.iban || '').trim()
+  );
+}
+
+/**
  * ثبت تسویه توسط ادمین. به‌صورت پیش‌فرض پورسانت‌های approved نماینده تسویه می‌شوند.
  */
 export function createPayout(
@@ -679,6 +693,16 @@ export function createPayout(
   const partner = getPartnerById(partnerId);
   if (!partner) {
     return { success: false, message: 'نماینده یافت نشد.' };
+  }
+
+  // گارد اطلاعات بانکی: بدون شماره کارت و شبا هیچ پرداختی قابل ثبت نیست
+  if (!isPartnerBankInfoComplete(partner)) {
+    return {
+      success: false,
+      code: 'BANK_INFO_INCOMPLETE',
+      message:
+        'امکان ثبت تسویه وجود ندارد: اطلاعات حساب بانکی نماینده کامل نشده است (شماره کارت و شبا الزامی است). نماینده باید از پنل خود، تب «اطلاعات حساب بانکی»، اطلاعات را تکمیل و ذخیره کند.',
+    };
   }
 
   const balance = getPartnerBalance(partnerId);
@@ -731,6 +755,10 @@ export function createPayout(
     payment_method: payload.payment_method ?? null,
     notes: payload.notes ?? null,
     commission_ids: targets.map(c => c.id),
+    // مقصد واریز در همین لحظه قفل می‌شود تا بعداً تغییر شبا، سابقه پرداخت را خراب نکند
+    destination_iban: partner.iban || null,
+    destination_card_number: partner.bank_card_number || null,
+    destination_account_holder: partner.account_holder || null,
     paid_at: status === 'paid' ? now : null,
     created_by: payload.created_by ?? null,
     created_at: now,

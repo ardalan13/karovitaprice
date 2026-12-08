@@ -461,6 +461,10 @@ export interface Payout {
   payment_method?: string | null;
   notes?: string | null;
   commission_ids?: number[];
+  // اسنپ‌شات مقصد واریز در لحظه تسویه — برای ردیابی مالی بعدی
+  destination_iban?: string | null;
+  destination_card_number?: string | null;
+  destination_account_holder?: string | null;
   paid_at?: string | null;
   created_by?: number | null;
   created_at: string;

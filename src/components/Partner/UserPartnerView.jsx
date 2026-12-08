@@ -246,6 +246,13 @@ export function UserPartnerView() {
       ? commissions
       : commissions.filter((c) => c.status === commissionFilter);
 
+  // اطلاعات بانکی کامل است فقط وقتی شماره کارت و شبا هر دو ثبت شده باشند
+  // (صاحب حساب معیار نیست چون هنگام ساخت نماینده از روی نام کاربر پر می‌شود)
+  const bankInfoComplete = Boolean(
+    String(partner?.bank_card_number || '').trim() && String(partner?.iban || '').trim()
+  );
+  const showBankWarning = Boolean(partner) && partner.status === 'active' && !bankInfoComplete;
+
   if (loading) {
     return (
       <div className="panel" style={{ padding: '40px', textAlign: 'center', color: 'var(--text-muted)' }}>
@@ -808,6 +815,42 @@ export function UserPartnerView() {
               </div>
             </div>
           </div>
+
+          {/* هشدار ناقص‌بودن اطلاعات بانکی — تا تکمیل نشود پورسانت واریز نمی‌شود */}
+          {showBankWarning && (
+            <div
+              style={{
+                border: '1px solid #f59e0b',
+                background: 'rgba(245, 158, 11, 0.12)',
+                borderRadius: '12px',
+                padding: '14px 16px',
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: '12px',
+                flexWrap: 'wrap',
+              }}
+            >
+              <AlertCircle size={20} color="#d97706" style={{ flexShrink: 0, marginTop: '2px' }} />
+              <div style={{ flex: 1, minWidth: '240px' }}>
+                <div style={{ fontWeight: 700, color: 'var(--text-main)', fontSize: '0.92rem' }}>
+                  اطلاعات حساب بانکی شما کامل نیست
+                </div>
+                <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)', marginTop: '4px' }}>
+                  تا زمانی که شماره کارت و شبا را ثبت و ذخیره نکنید، پورسانت شما قابل تسویه و واریز نیست.
+                  {!String(partner?.bank_card_number || '').trim() && ' شماره کارت ثبت نشده است.'}
+                  {!String(partner?.iban || '').trim() && ' شبا ثبت نشده است.'}
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={() => setActiveSubTab('bank')}
+                style={{ padding: '8px 16px', borderRadius: '10px', fontSize: '0.86rem' }}
+              >
+                ثبت اطلاعات بانکی
+              </button>
+            </div>
+          )}
 
           {/* Sub-tabs */}
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
