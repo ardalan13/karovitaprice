@@ -525,6 +525,41 @@ export function getCommissionByOrderId(orderId: number): Commission | undefined 
 }
 
 /**
+ * پورسانت غنی‌شده برای نمایش: مشخصات زیرمجموعه‌ای که با خریدش پورسانت ساخته شده.
+ * هیچ چیزی در دیتابیس تغییر نمی‌کند؛ فقط لایهٔ نمایش/API.
+ */
+export interface EnrichedCommission extends Commission {
+  referred_user_name: string | null;
+  referred_user_mobile_masked: string | null;
+  referred_user_exists: boolean;
+  order_number: string | null;
+}
+
+export function enrichCommissions(commissions: Commission[]): EnrichedCommission[] {
+  return (commissions || []).map((c) => {
+    const referredUser = c.referred_user_id ? db.getUserById(c.referred_user_id) : undefined;
+    const order = c.order_id ? (db.orders || []).find(o => o.id === c.order_id) : undefined;
+
+    const fullName = referredUser
+      ? [referredUser.first_name, referredUser.last_name].filter(Boolean).join(' ').trim()
+      : '';
+    const maskedMobile = referredUser?.mobile
+      ? `${referredUser.mobile.slice(0, 4)}***${referredUser.mobile.slice(-4)}`
+      : null;
+
+    return {
+      ...c,
+      referred_user_name: referredUser
+        ? (fullName || referredUser.mobile || `کاربر #${c.referred_user_id}`)
+        : null,
+      referred_user_mobile_masked: maskedMobile,
+      referred_user_exists: Boolean(referredUser),
+      order_number: order?.order_number || null,
+    };
+  });
+}
+
+/**
  * محاسبه و ثبت پورسانت برای یک سفارش پرداخت‌شده.
  * Idempotent: برای هر سفارش حداکثر یک پورسانت ثبت می‌شود.
  * این متد «هرگز throw نمی‌کند» تا در مسیر کال‌بک پرداخت، پرداخت را خراب نکند.

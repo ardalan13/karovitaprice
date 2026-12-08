@@ -1206,6 +1206,44 @@ export function AdminPartnersManagement() {
 
                 {detailTab === 'commissions' && (
                   <div style={{ overflowX: 'auto' }}>
+                    {(detailData.referrals_summary || []).length > 0 && (
+                      <div style={{ marginBottom: '16px', border: '1px solid var(--line)', borderRadius: '10px', padding: '12px' }}>
+                        <div style={{ fontSize: '0.86rem', fontWeight: 700, color: 'var(--text-main)', marginBottom: '8px' }}>
+                          جمع پورسانت به تفکیک زیرمجموعه
+                        </div>
+                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
+                          <thead>
+                            <tr style={{ borderBottom: '1px solid var(--line)', color: 'var(--text-muted)', textAlign: 'right' }}>
+                              <th style={{ padding: '6px' }}>زیرمجموعه</th>
+                              <th style={{ padding: '6px' }}>تعداد پورسانت</th>
+                              <th style={{ padding: '6px' }}>مجموع خرید خالص</th>
+                              <th style={{ padding: '6px' }}>مجموع پورسانت</th>
+                              <th style={{ padding: '6px' }}>پرداخت‌شده</th>
+                              <th style={{ padding: '6px' }}>باز (در انتظار/تایید)</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {(detailData.referrals_summary || []).map((s) => (
+                              <tr key={s.referred_user_id} style={{ borderBottom: '1px solid var(--line)' }}>
+                                <td style={{ padding: '6px', color: 'var(--text-main)', fontWeight: 600 }}>
+                                  {s.referred_user_name || `کاربر #${s.referred_user_id}`}
+                                  <span style={{ marginInlineStart: '6px', fontSize: '0.74rem', color: 'var(--text-muted)', fontFamily: 'monospace' }} dir="ltr">
+                                    {s.referred_user_mobile_masked || ''}
+                                  </span>
+                                </td>
+                                <td style={{ padding: '6px' }}>{Number(s.commissions_count || 0).toLocaleString('fa-IR')}</td>
+                                <td style={{ padding: '6px' }}>{money(s.total_net_amount)}</td>
+                                <td style={{ padding: '6px', fontWeight: 700, color: '#059669' }}>{money(s.total_commission)}</td>
+                                <td style={{ padding: '6px', color: 'var(--text-muted)' }}>{money(s.paid_commission)}</td>
+                                <td style={{ padding: '6px', color: 'var(--text-muted)' }}>
+                                  {money(Number(s.approved_commission || 0) + Number(s.pending_commission || 0))}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
                     {(detailData.commissions || []).length === 0 ? (
                       <div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)' }}>
                         پورسانتی ثبت نشده است.
@@ -1215,6 +1253,7 @@ export function AdminPartnersManagement() {
                         <thead>
                           <tr style={{ borderBottom: '1px solid var(--line)', color: 'var(--text-muted)', textAlign: 'right' }}>
                             <th style={{ padding: '8px' }}>سفارش</th>
+                            <th style={{ padding: '8px' }}>زیرمجموعه</th>
                             <th style={{ padding: '8px' }}>خالص</th>
                             <th style={{ padding: '8px' }}>پورسانت</th>
                             <th style={{ padding: '8px' }}>وضعیت</th>
@@ -1224,7 +1263,17 @@ export function AdminPartnersManagement() {
                         <tbody>
                           {detailData.commissions.map((c) => (
                             <tr key={c.id} style={{ borderBottom: '1px solid var(--line)' }}>
-                              <td style={{ padding: '8px', color: 'var(--text-main)' }}>#{c.order_id}</td>
+                              <td style={{ padding: '8px', color: 'var(--text-main)' }}>
+                                {c.order_number || c.order_id ? `#${c.order_number || c.order_id}` : '—'}
+                              </td>
+                              <td style={{ padding: '8px' }}>
+                                <div style={{ color: 'var(--text-main)', fontWeight: 600 }}>
+                                  {c.referred_user_name || (c.referred_user_id ? `کاربر #${c.referred_user_id}` : '—')}
+                                </div>
+                                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontFamily: 'monospace' }} dir="ltr">
+                                  {c.referred_user_mobile_masked || ''}
+                                </div>
+                              </td>
                               <td style={{ padding: '8px', color: 'var(--text-main)' }}>{money(c.net_amount)}</td>
                               <td style={{ padding: '8px', fontWeight: 700, color: '#059669' }}>
                                 {money(c.commission_amount)}
@@ -1283,6 +1332,7 @@ export function AdminPartnersManagement() {
                             <th style={{ padding: '8px' }}>نام</th>
                             <th style={{ padding: '8px' }}>موبایل</th>
                             <th style={{ padding: '8px' }}>سفارش موفق</th>
+                            <th style={{ padding: '8px' }}>پورسانت ساخته‌شده</th>
                             <th style={{ padding: '8px' }}>تاریخ</th>
                           </tr>
                         </thead>
@@ -1297,6 +1347,20 @@ export function AdminPartnersManagement() {
                               </td>
                               <td style={{ padding: '8px', color: 'var(--text-main)' }}>
                                 {Number(r.paid_orders_count || 0).toLocaleString('fa-IR')}
+                              </td>
+                              <td style={{ padding: '8px', fontWeight: 700, color: '#059669' }}>
+                                {(() => {
+                                  const s = (detailData.referrals_summary || []).find(x => Number(x.referred_user_id) === Number(r.id));
+                                  if (!s) return <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>بدون پورسانت</span>;
+                                  return (
+                                    <>
+                                      {money(s.total_commission)}
+                                      <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', fontWeight: 400 }}>
+                                        {Number(s.commissions_count || 0).toLocaleString('fa-IR')} پورسانت
+                                      </div>
+                                    </>
+                                  );
+                                })()}
                               </td>
                               <td style={{ padding: '8px', color: 'var(--text-muted)' }}>
                                 {formatDate(r.created_at)}

@@ -915,6 +915,7 @@ export function UserPartnerView() {
                     <thead>
                       <tr style={{ borderBottom: '1px solid var(--line)', color: 'var(--text-muted)', textAlign: 'right' }}>
                         <th style={{ padding: '10px 8px' }}>سفارش</th>
+                        <th style={{ padding: '10px 8px' }}>ایجادشده توسط</th>
                         <th style={{ padding: '10px 8px' }}>مبلغ خالص</th>
                         <th style={{ padding: '10px 8px' }}>نرخ</th>
                         <th style={{ padding: '10px 8px' }}>پورسانت</th>
@@ -926,7 +927,15 @@ export function UserPartnerView() {
                       {filteredCommissions.map((c) => (
                         <tr key={c.id} style={{ borderBottom: '1px solid var(--line)' }}>
                           <td style={{ padding: '10px 8px', color: 'var(--text-main)' }}>
-                            #{c.order_id}
+                            {c.order_number || c.order_id ? `#${c.order_number || c.order_id}` : '—'}
+                          </td>
+                          <td style={{ padding: '10px 8px' }}>
+                            <div style={{ color: 'var(--text-main)', fontWeight: 600 }}>
+                              {c.referred_user_name || (c.referred_user_id ? `کاربر #${c.referred_user_id}` : '—')}
+                            </div>
+                            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontFamily: 'monospace' }} dir="ltr">
+                              {c.referred_user_mobile_masked || ''}
+                            </div>
                           </td>
                           <td style={{ padding: '10px 8px', color: 'var(--text-main)' }}>
                             {money(c.net_amount)}
