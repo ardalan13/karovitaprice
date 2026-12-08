@@ -156,13 +156,97 @@ if (typeof window !== 'undefined') {
     console.log('[PWA] App successfully installed to device home screen/desktop.');
   });
 
+  // رویدادهای مرورگر فقط «سرنخ» هستند، نه حقیقت:
+  // بعد از قطع VPN یا سوییچ شبکه، کروم موبایل navigator.onLine را اشتباه false
+  // نگه می‌دارد و رویداد offline را هم الکی شلیک می‌کند. پس هر دو رویداد با یک
+  // درخواست واقعی به سرور تأیید می‌شوند و تا تأیید نشدن، وضعیت عوض نمی‌شود.
   window.addEventListener('online', () => {
-    onlineListeners.forEach((listener) => listener(true));
+    ensureConnectivityVerified(0).catch(() => {});
   });
 
   window.addEventListener('offline', () => {
-    onlineListeners.forEach((listener) => listener(false));
+    ensureConnectivityVerified(0).catch(() => {});
   });
+}
+
+// -------------------------------------------------------------
+// Connectivity: single source of truth
+// -------------------------------------------------------------
+let networkOnline = typeof navigator !== 'undefined' ? navigator.onLine !== false : true;
+let probePromise = null;
+let lastProbeAt = 0;
+
+function emitNetworkStatus(online) {
+  const changed = networkOnline !== online;
+  networkOnline = online;
+  lastProbeAt = Date.now();
+  if (changed) {
+    onlineListeners.forEach((listener) => {
+      try {
+        listener(online);
+      } catch (e) {
+        console.warn('[PWA] Network status listener failed:', e);
+      }
+    });
+  }
+  return online;
+}
+
+async function runConnectivityProbe(timeoutMs) {
+  if (typeof window === 'undefined') return true;
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    const res = await fetch('/api/health?probe=' + Date.now(), {
+      cache: 'no-store',
+      headers: { 'Cache-Control': 'no-cache, no-store, must-revalidate', Pragma: 'no-cache' },
+      signal: controller ? controller.signal : undefined,
+    });
+
+    // پاسخ آمده از کش سرویس‌ورکر یعنی شبکه در دسترس نیست
+    if (res.headers.get('X-Karovita-Offline-Cache') === 'true') return false;
+
+    // ۵۰۳ ساختگی خود سرویس‌ورکر (JSON با offline:true) هم یعنی آفلاین
+    if (res.status === 503) {
+      const body = await res.clone().json().catch(() => null);
+      if (body && body.offline === true) return false;
+    }
+
+    // هر پاسخ واقعی HTTP یعنی شبکه هست — حتی ۴۰۱ یا ۵۰۰؛
+    // سرورِ ناسالم با اینترنتِ قطع‌شده یکی نیست
+    return true;
+  } catch (err) {
+    return false;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/**
+ * Probe the server for real reachability. Never trusts navigator.onLine.
+ */
+export function probeConnectivity(timeoutMs = 4000) {
+  if (probePromise) return probePromise;
+  probePromise = runConnectivityProbe(timeoutMs)
+    .then((online) => {
+      probePromise = null;
+      return emitNetworkStatus(online);
+    })
+    .catch(() => {
+      probePromise = null;
+      return emitNetworkStatus(false);
+    });
+  return probePromise;
+}
+
+/**
+ * Reuse a recent probe result unless it is older than maxAgeMs
+ */
+export function ensureConnectivityVerified(maxAgeMs = 15000) {
+  if (maxAgeMs > 0 && Date.now() - lastProbeAt < maxAgeMs) {
+    return Promise.resolve(networkOnline);
+  }
+  return probeConnectivity();
 }
 
 /**
@@ -174,10 +258,10 @@ export function onNetworkStatusChange(callback) {
 }
 
 /**
- * Check if app is currently online
+ * Check if app is currently online (last verified state)
  */
 export function isOnline() {
-  return typeof navigator !== 'undefined' ? navigator.onLine : true;
+  return networkOnline;
 }
 
 /**
