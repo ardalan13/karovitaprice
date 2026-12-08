@@ -1,40 +1,70 @@
 import React, { useState, useEffect } from 'react';
 import { WifiOff, Wifi, RefreshCw } from 'lucide-react';
-import { onNetworkStatusChange, isOnline } from '../../services/pwa';
+import { onNetworkStatusChange, probeConnectivity, ensureConnectivityVerified } from '../../services/pwa';
 
 export default function OfflineBanner() {
   const [online, setOnline] = useState(true);
+  // تا وقتی یک درخواست واقعی وضعیت را تأیید نکرده، بنر آفلاین نشان نمی‌دهیم
+  const [verified, setVerified] = useState(false);
   const [justReconnected, setJustReconnected] = useState(false);
   const [isChecking, setIsChecking] = useState(false);
 
   useEffect(() => {
-    setOnline(isOnline());
+    let cancelled = false;
 
     const unsubscribe = onNetworkStatusChange((status) => {
+      if (cancelled) return;
+      setVerified(true);
       setOnline(status);
       if (status) {
         setJustReconnected(true);
-        const timer = setTimeout(() => {
-          setJustReconnected(false);
+        setTimeout(() => {
+          if (!cancelled) setJustReconnected(false);
         }, 4000);
-        return () => clearTimeout(timer);
       }
     });
 
-    return () => unsubscribe();
+    // navigator.onLine بعد از قطع VPN در موبایل اشتباه «آفلاین» می‌ماند،
+    // پس وضعیت اولیه با یک درخواست واقعی به سرور تأیید می‌شود
+    ensureConnectivityVerified()
+      .then((status) => {
+        if (cancelled) return;
+        setOnline(status);
+        setVerified(true);
+      })
+      .catch(() => {
+        if (!cancelled) setVerified(true);
+      });
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
   }, []);
+
+  // تا وقتی آفلاین هستیم، خودمان هر ۱۵ ثانیه دوباره تست می‌کنیم؛
+  // چون ممکن است رویداد online مرورگر هیچ‌وقت شلیک نشود
+  useEffect(() => {
+    if (!verified || online) return undefined;
+    const interval = setInterval(() => {
+      probeConnectivity().catch(() => {});
+    }, 15000);
+    return () => clearInterval(interval);
+  }, [verified, online]);
 
   const handleManualCheck = () => {
     setIsChecking(true);
-    fetch('/api/health?t=' + Date.now(), { cache: 'no-store' })
-      .then((res) => {
-        if (res.ok) {
-          setOnline(true);
+    probeConnectivity()
+      .then((status) => {
+        setVerified(true);
+        setOnline(status);
+        if (status) {
           setJustReconnected(true);
           setTimeout(() => setJustReconnected(false), 4000);
         }
       })
       .catch(() => {
+        setVerified(true);
         setOnline(false);
       })
       .finally(() => {
@@ -42,7 +72,7 @@ export default function OfflineBanner() {
       });
   };
 
-  if (online && !justReconnected) {
+  if (!verified || (online && !justReconnected)) {
     return null;
   }
 
