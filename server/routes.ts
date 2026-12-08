@@ -1249,6 +1249,92 @@ router.post('/payments/callback', handleCallback);
 router.get('/payments/zibal/callback', handleCallback);
 router.post('/payments/zibal/callback', handleCallback);
 
+// -------------------------------------------------------------
+// Sandbox Payment Simulator Page (صفحه پرداخت تستی + تست پورسانت نمایندگی)
+// -------------------------------------------------------------
+router.get('/payment/simulate/:orderId', (req: Request, res: Response) => {
+  const zibalConfig = getZibalConfig();
+  const orderId = Number(req.params.orderId);
+  const trackId = String(req.query.trackId || req.query.authority || '');
+  const order = db.orders.find(o => o.id === orderId);
+  const orderNumber = order?.order_number || String(orderId);
+  const amount = Number(order?.amount || 0).toLocaleString('fa-IR');
+
+  const page = (title: string, inner: string) => `<!DOCTYPE html>
+<html dir="rtl" lang="fa">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>${title} | شبیه‌ساز پرداخت کارویتا</title>
+  <style>
+    *{box-sizing:border-box}
+    body{font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;background:#0f172a;color:#e2e8f0;margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
+    .card{background:#fff;color:#1e293b;max-width:460px;width:100%;border-radius:18px;padding:28px;box-shadow:0 20px 60px rgba(0,0,0,.35);text-align:center}
+    .tag{display:inline-block;background:#fef3c7;color:#b45309;border:1px solid #fcd34d;padding:4px 12px;border-radius:20px;font-size:12px;font-weight:700;margin-bottom:16px}
+    h1{font-size:19px;margin:0 0 6px}
+    .sub{color:#64748b;font-size:13px;margin:0 0 20px}
+    .row{display:flex;justify-content:space-between;padding:10px 0;border-top:1px dashed #e2e8f0;font-size:13px}
+    .row b{font-weight:700}
+    .amt{font-size:17px;color:#0870d1;font-weight:800}
+    .acts{display:flex;gap:12px;margin-top:22px}
+    .btn{flex:1;padding:14px;border:none;border-radius:11px;font-size:14px;font-weight:800;cursor:pointer;text-decoration:none;display:inline-block;text-align:center}
+    .ok{background:#16a34a;color:#fff}
+    .fail{background:#dc2626;color:#fff}
+    .hint{margin-top:18px;font-size:11.5px;color:#94a3b8;line-height:1.8}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="tag">🧪 محیط شبیه‌ساز (سندباکس) — بدون تراکنش واقعی بانکی</div>
+    ${inner}
+  </div>
+</body>
+</html>`;
+
+  // فقط وقتی سندباکس فعال است اجازه دسترسی بده
+  if (!zibalConfig.sandbox) {
+    return res.status(403).send(page('سندباکس غیرفعال است', `
+      <h1>شبیه‌ساز پرداخت غیرفعال است</h1>
+      <p class="sub">حالت سندباکس در حال حاضر خاموش است. برای فعال‌سازی، در پنل مدیریت → «درگاه شاپرک» گزینه سندباکس را روشن کنید.</p>
+      <a class="btn ok" href="/dashboard" style="display:block">بازگشت به داشبورد</a>
+    `));
+  }
+
+  if (!order) {
+    return res.status(404).send(page('سفارش یافت نشد', `
+      <h1>سفارش یافت نشد</h1>
+      <p class="sub">سفارش مورد نظر در سامانه کارویتا ثبت نشده است.</p>
+      <a class="btn ok" href="/dashboard" style="display:block">بازگشت به داشبورد</a>
+    `));
+  }
+
+  if (!trackId) {
+    return res.status(400).send(page('شناسه تراکنش نامعتبر', `
+      <h1>شناسه تراکنش نامعتبر است</h1>
+      <p class="sub">لینک شبیه‌ساز فاقد شناسه تراکنش (trackId) معتبر است. لطفاً از پنل، مجدداً درخواست پرداخت را آغاز کنید.</p>
+      <a class="btn ok" href="/dashboard" style="display:block">بازگشت به داشبورد</a>
+    `));
+  }
+
+  const successUrl = `/api/payments/zibal/callback?trackId=${encodeURIComponent(trackId)}&success=1&orderId=${order.id}`;
+  const failUrl = `/api/payments/zibal/callback?trackId=${encodeURIComponent(trackId)}&success=0&orderId=${order.id}`;
+
+  return res.send(page('پرداخت تستی', `
+    <h1>پرداخت آزمایشی فاکتور</h1>
+    <p class="sub">این یک تراکنش شبیه‌سازی‌شده است؛ نتیجه آن دقیقاً مثل پرداخت واقعی در سامانه ثبت و پورسانت نمایندگی محاسبه می‌شود.</p>
+    <div>
+      <div class="row"><span>شماره فاکتور:</span><b>${orderNumber}</b></div>
+      <div class="row"><span>شناسه تراکنش:</span><b style="font-family:monospace;font-size:12px">${trackId}</b></div>
+      <div class="row"><span>مبلغ قابل پرداخت:</span><b class="amt">${amount} تومان</b></div>
+    </div>
+    <div class="acts">
+      <a class="btn ok" href="${successUrl}">✓ شبیه‌سازی پرداخت موفق</a>
+      <a class="btn fail" href="${failUrl}">✕ شبیه‌سازی پرداخت ناموفق</a>
+    </div>
+    <div class="hint">پس از انتخاب، تراکنش تایید/رد شده و به داشبورد بازگردانده می‌شوید.</div>
+  `));
+});
+
 router.get('/dashboard', authMiddleware, (req: Request, res: Response) => {
   const user = (req as any).user as User;
   const company = db.getCompanyByUserId(user.id);
@@ -1666,6 +1752,49 @@ router.post('/orders/:id/pay', authMiddleware, async (req: Request, res: Respons
         is_sandbox: false,
         is_redirect: false,
         paid_at: tx.paid_at,
+      }
+    });
+  }
+
+  // Sandbox / Simulation Mode (شبیه‌ساز پرداخت تستی + تست پورسانت نمایندگی)
+  // فعال می‌شود وقتی ادمین در پنل «درگاه شاپرک» گزینه سندباکس را روشن کرده باشد
+  // یا وقتی فرانت‌اند صراحتاً mode="sandbox" بفرستد.
+  const isSandboxMode =
+    (mode === 'sandbox') ||
+    (Boolean(zibalConfig.sandbox) && mode !== 'live');
+
+  if (isSandboxMode) {
+    let simTx = db.transactions.find(
+      t => t.order_id === order.id && String(t.authority || '').startsWith('sim-') && t.status === 'initiated'
+    );
+    if (!simTx) {
+      simTx = {
+        id: db.nextTransactionId++,
+        order_id: order.id,
+        user_id: order.user_id,
+        gateway: 'zibal',
+        authority: 'sim-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
+        reference_id: null,
+        amount: order.amount,
+        status: 'initiated',
+        raw_response: { mode: 'sandbox_simulation', simulated: true },
+        paid_at: null,
+        created_at: new Date().toISOString(),
+      };
+      db.transactions.push(simTx);
+      db.save();
+    }
+
+    return res.json({
+      message: 'حالت شبیه‌ساز (سندباکس) فعال است؛ به صفحه پرداخت تستی هدایت می‌شوید.',
+      data: {
+        order_id: order.id,
+        order_number: order.order_number,
+        amount: order.amount,
+        payment_url: `/api/payment/simulate/${order.id}?trackId=${encodeURIComponent(simTx.authority)}`,
+        trackId: simTx.authority,
+        is_redirect: true,
+        is_sandbox: true,
       }
     });
   }
