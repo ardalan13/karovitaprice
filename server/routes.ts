@@ -71,6 +71,7 @@ import {
   registerReferral,
   getPartnerReferredUsers,
   getCommissionsByPartner,
+  enrichCommissions,
   updateCommissionStatus,
   createPayout,
   getPayoutsByPartner,
@@ -5540,7 +5541,7 @@ router.get('/partner/commissions', authMiddleware, (req: Request, res: Response)
 
   return res.json({
     count: commissions.length,
-    commissions,
+    commissions: enrichCommissions(commissions),
   });
 });
 
@@ -5746,6 +5747,54 @@ router.get('/admin/partners/:id', authMiddleware, adminMiddleware, (req: Request
     };
   });
 
+  const enrichedCommissions = enrichCommissions(getCommissionsByPartner(partnerId));
+
+  // خلاصهٔ پورسانت به تفکیک هر زیرمجموعه: کدام زیرمجموعه چقدر پورسانت ساخته است
+  const referralsSummary = (() => {
+    const map = new Map<number, {
+      referred_user_id: number;
+      referred_user_name: string | null;
+      referred_user_mobile_masked: string | null;
+      commissions_count: number;
+      total_net_amount: number;
+      total_commission: number;
+      paid_commission: number;
+      approved_commission: number;
+      pending_commission: number;
+      last_commission_at: string | null;
+    }>();
+
+    for (const c of enrichedCommissions) {
+      const key = Number(c.referred_user_id || 0);
+      const current = map.get(key) || {
+        referred_user_id: key,
+        referred_user_name: c.referred_user_name,
+        referred_user_mobile_masked: c.referred_user_mobile_masked,
+        commissions_count: 0,
+        total_net_amount: 0,
+        total_commission: 0,
+        paid_commission: 0,
+        approved_commission: 0,
+        pending_commission: 0,
+        last_commission_at: null,
+      };
+
+      current.commissions_count += 1;
+      current.total_net_amount += Number(c.net_amount || 0);
+      current.total_commission += Number(c.commission_amount || 0);
+      if (c.status === 'paid') current.paid_commission += Number(c.commission_amount || 0);
+      if (c.status === 'approved') current.approved_commission += Number(c.commission_amount || 0);
+      if (c.status === 'pending') current.pending_commission += Number(c.commission_amount || 0);
+      if (!current.last_commission_at || c.created_at > current.last_commission_at) {
+        current.last_commission_at = c.created_at;
+      }
+
+      map.set(key, current);
+    }
+
+    return Array.from(map.values()).sort((a, b) => b.total_commission - a.total_commission);
+  })();
+
   return res.json({
     ...summary,
     // نسخه تخت اعداد خلاصه، مطابق انتظار پنل ادمین (detailData.summary.available_for_payout)
@@ -5760,7 +5809,8 @@ router.get('/admin/partners/:id', authMiddleware, adminMiddleware, (req: Request
       available_for_payout: summary.available_for_payout,
     },
     referrals,
-    commissions: getCommissionsByPartner(partnerId),
+    referrals_summary: referralsSummary,
+    commissions: enrichedCommissions,
     payouts: getPayoutsByPartner(partnerId),
   });
 });
