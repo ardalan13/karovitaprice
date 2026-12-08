@@ -123,6 +123,12 @@ export function AdminPartnersManagement() {
   const [payoutNotes, setPayoutNotes] = useState('');
   const [creatingPayout, setCreatingPayout] = useState(false);
 
+  // تسویه فقط با مقصد مشخص: کارت و شبا هر دو باید ثبت شده باشند
+  const payoutPartner = detailData?.partner || {};
+  const payoutBankOk = Boolean(
+    String(payoutPartner.bank_card_number || '').trim() && String(payoutPartner.iban || '').trim()
+  );
+
   const showToast = (text, type = 'success') => {
     setToast({ text, type });
     setTimeout(() => setToast(null), 4000);
@@ -277,6 +283,10 @@ export function AdminPartnersManagement() {
   const handleCreatePayout = async (e) => {
     e.preventDefault();
     if (!selectedPartnerId) return;
+    if (!payoutBankOk) {
+      showToast('برای ثبت تسویه، ابتدا شماره کارت و شبا نماینده باید ثبت شده باشند.', 'error');
+      return;
+    }
     setCreatingPayout(true);
     try {
       const payload = {
@@ -886,6 +896,7 @@ export function AdminPartnersManagement() {
                     <th style={{ padding: '10px 8px' }}>شناسه</th>
                     <th style={{ padding: '10px 8px' }}>نماینده</th>
                     <th style={{ padding: '10px 8px' }}>مبلغ</th>
+                    <th style={{ padding: '10px 8px' }}>مقصد واریز</th>
                     <th style={{ padding: '10px 8px' }}>روش / پیگیری</th>
                     <th style={{ padding: '10px 8px' }}>وضعیت</th>
                     <th style={{ padding: '10px 8px' }}>تاریخ</th>
@@ -902,8 +913,27 @@ export function AdminPartnersManagement() {
                         {money(po.amount)}
                       </td>
                       <td style={{ padding: '10px 8px', color: 'var(--text-muted)' }}>
+                        {po.destination_iban || po.destination_card_number ? (
+                          <>
+                            <div dir="ltr" style={{ textAlign: 'right', fontFamily: 'monospace', fontSize: '0.78rem' }}>
+                              {po.destination_iban || po.destination_card_number}
+                            </div>
+                            <div style={{ fontSize: '0.74rem' }}>
+                              {po.destination_account_holder || 'صاحب حساب ثبت نشده'}
+                            </div>
+                          </>
+                        ) : (
+                          <span style={{ fontSize: '0.76rem', color: '#B45309' }}>در سابقه این تسویه ثبت نشده</span>
+                        )}
+                      </td>
+                      <td style={{ padding: '10px 8px', color: 'var(--text-muted)' }}>
                         <div>{po.payment_method || '—'}</div>
                         <div style={{ fontFamily: 'monospace', fontSize: '0.78rem' }}>{po.tracking_code || '—'}</div>
+                        <div style={{ fontSize: '0.74rem', marginTop: '3px' }}>
+                          {Array.isArray(po.commission_ids) && po.commission_ids.length > 0
+                            ? `${po.commission_ids.length.toLocaleString('fa-IR')} پورسانت تسویه‌شده`
+                            : 'بدون منشأ پورسانت ثبت نشده'}
+                        </div>
                       </td>
                       <td style={{ padding: '10px 8px' }}>
                         <StatusPill status={po.status} map={PAYOUT_STATUS_MAP} />
@@ -1375,6 +1405,22 @@ export function AdminPartnersManagement() {
 
                 {detailTab === 'payout' && (
                   <form onSubmit={handleCreatePayout} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                    {!payoutBankOk && (
+                      <div style={{ padding: '12px 14px', borderRadius: '10px', background: 'rgba(245,158,11,0.12)', border: '1px solid rgba(245,158,11,0.45)', color: '#B45309', fontSize: '0.86rem', lineHeight: 1.7 }}>
+                        <b>ثبت تسویه برای این نماینده ممکن نیست.</b>
+                        <div>
+                          {!String(payoutPartner.bank_card_number || '').trim() && 'شماره کارت ثبت نشده است. '}
+                          {!String(payoutPartner.iban || '').trim() && 'شبا ثبت نشده است. '}
+                          ابتدا از این فرم یا از پنل خود نماینده تکمیل شود؛ تا قبل از آن واریزی مقصد مشخصی ندارد.
+                        </div>
+                      </div>
+                    )}
+                    <div style={{ padding: '10px 14px', borderRadius: '10px', background: 'var(--bg-soft, rgba(0,0,0,0.03))', fontSize: '0.84rem', color: 'var(--text-muted)', lineHeight: 1.8 }}>
+                      مقصد واریز (در رکورد تسویه قفل می‌شود):
+                      <div>صاحب حساب: <b style={{ color: 'var(--text-main)' }}>{payoutPartner.account_holder || 'ثبت نشده'}</b></div>
+                      <div dir="ltr" style={{ textAlign: 'right', fontFamily: 'monospace' }}>کارت: {payoutPartner.bank_card_number || '—'}</div>
+                      <div dir="ltr" style={{ textAlign: 'right', fontFamily: 'monospace' }}>شبا: {payoutPartner.iban || '—'}</div>
+                    </div>
                     <div style={{ fontSize: '0.86rem', color: 'var(--text-muted)' }}>
                       مبلغ قابل تسویه فعلی: <b style={{ color: '#059669' }}>{money(detailData.summary?.available_for_payout || 0)}</b>
                       {' '}| حداقل مبلغ تسویه: <b>{money(settings.min_payout_amount || 500000)}</b>
@@ -1423,9 +1469,13 @@ export function AdminPartnersManagement() {
                       <button
                         type="submit"
                         className="btn-primary"
-                        disabled={creatingPayout || Number(detailData.summary?.available_for_payout || 0) <= 0}
+                        disabled={creatingPayout || !payoutBankOk || Number(detailData.summary?.available_for_payout || 0) <= 0}
                       >
-                        {creatingPayout ? 'در حال ثبت...' : 'ثبت تسویه و تغییر وضعیت پورسانت‌ها به تسویه‌شده'}
+                        {creatingPayout
+                          ? 'در حال ثبت...'
+                          : payoutBankOk
+                            ? 'ثبت تسویه و تغییر وضعیت پورسانت‌ها به تسویه‌شده'
+                            : 'ابتدا اطلاعات بانکی نماینده را کامل کنید'}
                       </button>
                     </div>
                   </form>
