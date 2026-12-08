@@ -761,9 +761,8 @@ export function UserPartnerView() {
                       fontFamily: 'monospace',
                       fontSize: '0.82rem',
                       color: 'var(--text-main)',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
+                      overflowWrap: 'anywhere',
+                      wordBreak: 'break-word',
                       marginTop: '4px',
                     }}
                     title={referralLink}
