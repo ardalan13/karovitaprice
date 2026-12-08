@@ -6019,7 +6019,9 @@ router.post('/admin/partners/:id/payouts', authMiddleware, adminMiddleware, (req
   });
 
   if (!result.success) {
-    return res.status(400).json({ message: result.message });
+    // 409 مخصوص «اطلاعات بانکی ناقص» تا پنل ادمین بتواند وضعیت را تشخیص دهد
+    const httpStatus = result.code === 'BANK_INFO_INCOMPLETE' ? 409 : 400;
+    return res.status(httpStatus).json({ message: result.message, code: result.code || null });
   }
 
   return res.status(201).json({
