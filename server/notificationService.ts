@@ -4,8 +4,6 @@ import {
   NotificationInput,
   Order,
   Subscription,
-  Partner,
-  Commission,
 } from './db';
 
 /**
@@ -106,63 +104,6 @@ export function notifyPaymentResult(order: Order, ok: boolean, reason?: string):
     priority: 'high',
     meta: { order_id: order.id, order_number: order.order_number, amount },
     dedupe_key: `payment_failed:${order.id}`,
-  });
-}
-
-// ---------------------------------------------------------------
-// پیام‌های نمایندگی
-// ---------------------------------------------------------------
-export function notifyPartnerDecision(partner: Partner, approved: boolean, reason?: string): NotificationItem | null {
-  const userId = partner.user_id;
-  if (approved) {
-    return emitUserNotification(userId, {
-      type: 'partner_approved',
-      title: 'درخواست نمایندگی شما تایید شد',
-      body: `نمایندگی شما با کد معرف ${partner.referral_code} فعال شد. از پنل نمایندگی می‌توانید لینک خود را ببینید و درآمدتان را پیگیری کنید.`,
-      link: '/partner',
-      priority: 'high',
-      meta: { partner_id: partner.id, referral_code: partner.referral_code },
-      dedupe_key: `partner_approved:${partner.id}`,
-    });
-  }
-  return emitUserNotification(userId, {
-    type: 'partner_rejected',
-    title: 'درخواست نمایندگی شما تایید نشد',
-    body: reason
-      ? `بررسی درخواست نمایندگی انجام شد. علت: ${reason}`
-      : 'بررسی درخواست نمایندگی شما انجام شد و در حال حاضر تایید نشد.',
-    link: '/partner',
-    priority: 'high',
-    meta: { partner_id: partner.id, reason: reason || null },
-    dedupe_key: `partner_rejected:${partner.id}`,
-  });
-}
-
-export function notifyCommissionEarned(commission: Commission): NotificationItem | null {
-  return emitUserNotification(commission.partner_user_id, {
-    type: 'commission_earned',
-    title: 'درآمد جدید از طریق نمایندگی',
-    body: `مبلغ ${faNum(commission.commission_amount)} تومان پورسانت از یک سفارش به ارزش ${faNum(commission.order_amount)} تومان ثبت شد.`,
-    link: '/partner',
-    priority: 'normal',
-    meta: {
-      commission_id: commission.id,
-      order_id: commission.order_id,
-      amount: commission.commission_amount,
-    },
-    dedupe_key: `commission_earned:${commission.id}`,
-  });
-}
-
-export function notifyPayoutPaid(partnerUserId: number, payoutId: number, amount: number): NotificationItem | null {
-  return emitUserNotification(partnerUserId, {
-    type: 'payout_paid',
-    title: 'تسویه پورسانت انجام شد',
-    body: `مبلغ ${faNum(amount)} تومان به حساب شما واریز شد.`,
-    link: '/partner',
-    priority: 'normal',
-    meta: { payout_id: payoutId, amount },
-    dedupe_key: `payout_paid:${payoutId}`,
   });
 }
 

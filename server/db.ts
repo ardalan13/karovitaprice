@@ -20,6 +20,8 @@ export interface User {
   onboarding_completed_at: string | null;
   mobile_verified_at: string | null;
   referredBy?: number | null;
+  // کد معرف اختصاصی هر کاربر (برای همه کاربران ساخته می‌شود)
+  referral_code?: string | null;
   created_at: string;
   updated_at: string;
   deleted_at?: string | null;
@@ -404,82 +406,6 @@ export type NotificationInput = {
   created_at?: string;
 };
 
-export interface Partner {
-  id: number;
-  user_id: number;
-  referral_code: string;
-  status: 'pending' | 'active' | 'inactive' | 'suspended' | 'rejected' | 'former';
-  custom_commission_rate?: number | null;
-  // اسنپ‌شات اطلاعات کاربر در لحظه‌ی حذف/سابق شدن نماینده تا سوابق هرگز از دست نرود
-  former_name?: string | null;
-  former_mobile?: string | null;
-  former_at?: string | null;
-  former_reason?: string | null;
-  bank_card_number?: string | null;
-  iban?: string | null;
-  account_holder?: string | null;
-  notes?: string | null;
-  applied_at?: string | null;
-  // سند پذیرش قرارداد نمایندگی (نسخه، زمان، IP و اسنپ‌شات هویتی طرف دوم)
-  contract_version?: string | null;
-  contract_accepted_at?: string | null;
-  contract_accepted_ip?: string | null;
-  contract_hash?: string | null;
-  contract_snapshot?: string | null;
-  reviewed_at?: string | null;
-  reviewed_by?: number | null;
-  rejection_reason?: string | null;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface Commission {
-  id: number;
-  partner_id: number;
-  partner_user_id: number;
-  referred_user_id: number;
-  order_id: number;
-  transaction_id?: number | null;
-  order_amount: number;
-  net_amount: number;
-  vat_amount: number;
-  commission_rate: number;
-  commission_amount: number;
-  status: 'pending' | 'approved' | 'paid' | 'cancelled';
-  payout_id?: number | null;
-  description?: string;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface Payout {
-  id: number;
-  partner_id: number;
-  partner_user_id: number;
-  amount: number;
-  status: 'pending' | 'paid' | 'rejected';
-  tracking_code?: string | null;
-  payment_method?: string | null;
-  notes?: string | null;
-  commission_ids?: number[];
-  // اسنپ‌شات مقصد واریز در لحظه تسویه — برای ردیابی مالی بعدی
-  destination_iban?: string | null;
-  destination_card_number?: string | null;
-  destination_account_holder?: string | null;
-  paid_at?: string | null;
-  created_by?: number | null;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface PartnerSettings {
-  enabled: boolean;
-  default_commission_rate: number;
-  min_payout_amount: number;
-  commission_on_renewals: boolean;
-  auto_approve_commissions: boolean;
-}
-
 const DB_FILE_PATH = path.join(process.cwd(), 'data', 'db.json');
 
 class Database {
@@ -492,23 +418,10 @@ class Database {
   private nextOtpId = 1;
   private nextAuditLogId = 5001;
   private nextPushSubId = 1;
-  private nextPartnerId = 1;
-  private nextCommissionId = 1;
-  private nextPayoutId = 1;
   private nextNotificationId = 1;
 
   public pushSubscriptions: PushSubscriptionItem[] = [];
   public notifications: NotificationItem[] = [];
-  public partners: Partner[] = [];
-  public commissions: Commission[] = [];
-  public payouts: Payout[] = [];
-  public partnerSettings: PartnerSettings = {
-    enabled: true,
-    default_commission_rate: 10,
-    min_payout_amount: 500000,
-    commission_on_renewals: true,
-    auto_approve_commissions: true,
-  };
 
   public users: User[] = [
     {
@@ -774,9 +687,6 @@ class Database {
         nextHistoryId: this.nextHistoryId,
         nextAuditLogId: this.nextAuditLogId,
         nextPushSubId: this.nextPushSubId,
-        nextPartnerId: this.nextPartnerId,
-        nextCommissionId: this.nextCommissionId,
-        nextPayoutId: this.nextPayoutId,
         nextNotificationId: this.nextNotificationId,
         users: this.users,
         companies: this.companies,
@@ -801,10 +711,6 @@ class Database {
         gatewaySettings: this.gatewaySettings,
         pwaSettings: this.pwaSettings,
         smsLogs: this.smsLogs,
-        partners: this.partners,
-        commissions: this.commissions,
-        payouts: this.payouts,
-        partnerSettings: this.partnerSettings,
       };
       fs.writeFileSync(DB_FILE_PATH, JSON.stringify(data, null, 2), 'utf-8');
     } catch (err) {
@@ -900,10 +806,18 @@ class Database {
             this.pwaSettings = { ...this.pwaSettings, ...data.pwaSettings };
           }
           if (data.smsLogs && Array.isArray(data.smsLogs)) this.smsLogs = data.smsLogs;
-          if (data.partners && Array.isArray(data.partners)) this.partners = data.partners;
-          if (data.commissions && Array.isArray(data.commissions)) this.commissions = data.commissions;
-          if (data.payouts && Array.isArray(data.payouts)) this.payouts = data.payouts;
-          if (data.partnerSettings) this.partnerSettings = { ...this.partnerSettings, ...data.partnerSettings };
+          // مهاجرت یک‌باره: کد معرفِ نمایندگان قدیمی روی خود کاربر منتقل می‌شود و
+          // رکوردهای نمایندگی/پورسانت/تسویه دیگر بارگذاری نمی‌شوند (در اولین save از فایل حذف می‌شوند).
+          if (Array.isArray((data as any).partners) && (data as any).partners.length > 0) {
+            for (const oldPartner of (data as any).partners) {
+              const oldCode = String(oldPartner?.referral_code || '').trim().toUpperCase();
+              const owner = this.users.find(u => u.id === Number(oldPartner?.user_id));
+              if (oldCode && owner && !owner.referral_code) {
+                owner.referral_code = oldCode;
+              }
+            }
+            console.log(`[DB Migration] ${(data as any).partners.length} partner code(s) moved to users; partner/commission/payout records dropped`);
+          }
 
           if (data.nextUserId) this.nextUserId = data.nextUserId;
           if (data.nextCompanyId) this.nextCompanyId = data.nextCompanyId;
@@ -919,9 +833,6 @@ class Database {
           if (data.nextHistoryId) this.nextHistoryId = data.nextHistoryId;
           if (data.nextAuditLogId) this.nextAuditLogId = data.nextAuditLogId;
           if (data.nextPushSubId) this.nextPushSubId = data.nextPushSubId;
-          if (data.nextPartnerId) this.nextPartnerId = data.nextPartnerId;
-          if (data.nextCommissionId) this.nextCommissionId = data.nextCommissionId;
-          if (data.nextPayoutId) this.nextPayoutId = data.nextPayoutId;
           if (data.nextNotificationId) {
             this.nextNotificationId = data.nextNotificationId;
           } else if (this.notifications.length > 0) {
@@ -1380,21 +1291,6 @@ class Database {
     const user = this.getUserById(userId);
     if (!user) return false;
     const mobile = user.mobile;
-
-    // 0. نمایندگیِ این کاربر (در صورت وجود) نباید پاک شود؛ با حفظ سوابق به «نماینده سابق» تبدیل می‌شود
-    const userPartners = (this.partners || []).filter(p => p.user_id === userId);
-    if (userPartners.length > 0) {
-      const fullName = [user.first_name, user.last_name].filter(Boolean).join(' ').trim();
-      const archivedAt = new Date().toISOString();
-      userPartners.forEach(p => {
-        p.status = 'former';
-        p.former_name = fullName || p.former_name || `کاربر #${userId}`;
-        p.former_mobile = mobile || p.former_mobile || null;
-        p.former_at = archivedAt;
-        p.former_reason = p.former_reason || 'حذف کاربر از سامانه';
-        p.updated_at = archivedAt;
-      });
-    }
 
     // 1. Remove user from users array
     this.users = (this.users || []).filter(u => u.id !== userId);
@@ -2364,17 +2260,6 @@ class Database {
     return count;
   }
 
-  allocatePartnerId(): number {
-    return this.nextPartnerId++;
-  }
-
-  allocateCommissionId(): number {
-    return this.nextCommissionId++;
-  }
-
-  allocatePayoutId(): number {
-    return this.nextPayoutId++;
-  }
 }
 
 export const db = new Database();

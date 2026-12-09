@@ -1,6 +1,5 @@
 import { db, Order, User, Transaction } from './db';
 import { logFinancialEvent } from './auditLogger';
-import { recordCommissionForOrder } from './partnerService';
 
 export interface ZibalRequestResult {
   success: boolean;
@@ -245,19 +244,6 @@ export async function initiateZibalPayment(
 }
 
 /**
- * Hook called after a Zibal payment is verified and the order is marked as paid.
- * Idempotent: safe to call from both verifyZibalPayment and callback routes.
- */
-export function processZibalPartnerCommission(
-  order?: Order | null,
-  transaction?: Transaction | null,
-  req?: any
-) {
-  if (!order || order.status !== 'paid') return null;
-  return recordCommissionForOrder(order, transaction || null, req);
-}
-
-/**
  * Verify payment with Zibal (کال‌بک تایید تراکنش شاپرک)
  */
 export async function verifyZibalPayment(
@@ -277,7 +263,6 @@ export async function verifyZibalPayment(
   if (trackId.startsWith('sim-') || trackId.startsWith('sandbox-')) {
     const fakeShaparakRef = 'SHP' + Date.now().toString().slice(-8) + Math.floor(1000 + Math.random() * 9000);
     const { tx, order } = resolveOrderContext();
-    processZibalPartnerCommission(order, tx, context?.req);
     return {
       success: true,
       resultCode: 100,
@@ -330,8 +315,7 @@ export async function verifyZibalPayment(
     // result: 100 = success, 201 = previously confirmed
     if (resJson.result === 100 || resJson.result === 201) {
       const { tx, order } = resolveOrderContext();
-      processZibalPartnerCommission(order, tx, context?.req);
-      return {
+        return {
         success: true,
         resultCode: resJson.result,
         message: resJson.result === 100 ? 'تراکنش بانکی با موفقیت تایید شد' : 'تراکنش قبلاً تایید شده است',
