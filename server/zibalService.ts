@@ -39,6 +39,71 @@ export function getZibalConfig() {
   return settings;
 }
 
+/** شماره‌های مجاز برای پرداخت در محیط سندباکس (قابل تغییر از پنل ادمین → درگاه شاپرک) */
+export const DEFAULT_SANDBOX_WHITELIST = ['09352913139', '09128066062', '09339945047'];
+
+/** نرمال‌سازی شماره موبایل به فرمت 09xxxxxxxxx (برای مقایسه) */
+export function normalizeMobile(raw: unknown): string {
+  let digits = String(raw ?? '')
+    .replace(/[۰-۹]/g, d => String.fromCharCode(d.charCodeAt(0) - 1728))
+    .replace(/[٠-٩]/g, d => String.fromCharCode(d.charCodeAt(0) - 1584))
+    .replace(/\D+/g, '');
+  if (digits.startsWith('0098') && digits.length >= 14) digits = '0' + digits.slice(4);
+  if (digits.startsWith('98') && digits.length === 12) digits = digits.slice(2);
+  if (digits.length === 10 && digits.startsWith('9')) digits = '0' + digits;
+  return digits;
+}
+
+/** آیا این کاربر مجاز به خرید در محیط سندباکس است؟ (سندباکس روشنه + شماره در لیست سفید) */
+export function isSandboxAllowed(user?: { mobile?: string } | null): boolean {
+  const config = getZibalConfig();
+  if (!config.sandbox) return false;
+  const list = (config.sandbox_whitelist || DEFAULT_SANDBOX_WHITELIST)
+    .map(normalizeMobile)
+    .filter(Boolean);
+  if (!list.length) return true; // لیست خالی = بدون محدودیت (توصیه: همیشه پر نگه دارید)
+  return list.includes(normalizeMobile(user?.mobile));
+}
+
+/**
+ * ایجاد یا بازیابی تراکنش شبیه‌سازی‌شده (سندباکس) برای یک سفارش.
+ * خروجی: شناسه تراکنش + آدرس صفحه پرداخت تستی.
+ */
+export function createSandboxPayment(order: { id: number; amount?: number }, userId: number) {
+  let simTx: Transaction | null = db.transactions.find(
+    t => t.order_id === order.id && String(t.authority || '').startsWith('sim-') && t.status === 'initiated'
+  ) || null;
+
+  if (!simTx) {
+    const authority = 'sim-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    const created = db.createTransaction(order.id, userId, authority, Number(order.amount || 0));
+    created.gateway = 'zibal';
+    created.raw_response = { mode: 'sandbox_simulation', simulated: true };
+    simTx = created;
+  }
+
+  db.save();
+
+  return {
+    trackId: String(simTx.authority),
+    payment_url: `/api/payment/simulate/${order.id}?trackId=${encodeURIComponent(String(simTx.authority))}`,
+    transaction: simTx,
+  };
+}
+
+/** تراکنش‌های initiated مانده از تلاش‌های قبلی (پندینگ‌های گیرکرده) را باطل می‌کند */
+export function voidStaleInitiatedTransactions(orderId: number): number {
+  let count = 0;
+  for (const t of db.transactions) {
+    if (t.order_id === orderId && t.status === 'initiated') {
+      t.status = 'failed';
+      t.raw_response = { ...(t.raw_response || {}), superseded: true, reason: 'new_payment_attempt' };
+      count++;
+    }
+  }
+  return count;
+}
+
 /**
  * Standard Zibal API error codes mapping in Persian with detailed guidance
  */
