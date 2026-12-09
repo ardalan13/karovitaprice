@@ -246,6 +246,7 @@ export interface SmsLogEntry {
 export interface ZibalGatewayConfig {
   merchant: string;
   sandbox: boolean;
+  sandbox_whitelist?: string[]; // شماره‌های مجاز برای خرید در محیط سندباکس
   callback_url: string;
   enabled: boolean;
   description_prefix: string;
@@ -609,6 +610,7 @@ class Database {
     zibal: {
       merchant: process.env.ZIBAL_MERCHANT || '',
       sandbox: process.env.ZIBAL_SANDBOX === 'true' || process.env.ZIBAL_SANDBOX === '1',
+      sandbox_whitelist: ['09352913139', '09128066062', '09339945047'],
       callback_url: '/api/payments/zibal/callback',
       enabled: true,
       description_prefix: 'سامانه ابری کارویتا - سفارش #',

@@ -13,12 +13,13 @@ import {
   Layers
 } from 'lucide-react';
 import { api } from '../../services/api';
+import { SandboxNotice } from './SandboxNotice';
 
 export function OnlinePaymentModal({ order, onClose, onSuccess }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [paymentSuccessData, setPaymentSuccessData] = useState(null);
-  const [gatewayInfo, setGatewayInfo] = useState({ sandbox: false, is_live: true });
+  const [gatewayInfo, setGatewayInfo] = useState({ sandbox: false, is_live: true, sandbox_allowed: false });
 
   React.useEffect(() => {
     api('/payments/gateway-info')
@@ -32,12 +33,15 @@ export function OnlinePaymentModal({ order, onClose, onSuccess }) {
 
   if (!order) return null;
 
+  const isSandboxMode = Boolean(gatewayInfo.sandbox_allowed);
+
   const handlePay = async () => {
     setLoading(true);
     setError('');
     try {
       const res = await api(`/orders/${order.id}/pay`, {
-        method: 'POST'
+        method: 'POST',
+        body: JSON.stringify(isSandboxMode ? { mode: 'sandbox' } : {}),
       });
 
       const paymentUrl = res?.data?.payment_url || res?.payment_url;
@@ -94,10 +98,10 @@ export function OnlinePaymentModal({ order, onClose, onSuccess }) {
               </div>
               <div>
                 <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 800, color: '#ffffff' }}>
-                  {paymentSuccessData ? 'رسید پرداخت موفق' : 'درگاه پرداخت آنلاین شاپرک'}
+                  {paymentSuccessData ? 'رسید پرداخت موفق' : (isSandboxMode ? 'درگاه پرداخت تستی (سندباکس)' : 'درگاه پرداخت آنلاین شاپرک')}
                 </h3>
                 <small style={{ color: '#94a3b8', fontSize: '11.5px' }}>
-                  سامانه تسویه فاکتور و خدمات ابری کارویتا
+                  {isSandboxMode ? 'پرداخت شبیه‌سازی‌شده — بدون کسر مبلغ از کارت بانکی' : 'سامانه تسویه فاکتور و خدمات ابری کارویتا'}
                 </small>
               </div>
             </div>
@@ -109,6 +113,7 @@ export function OnlinePaymentModal({ order, onClose, onSuccess }) {
 
         {/* Content */}
         <div style={{ padding: '24px' }}>
+          {isSandboxMode && !paymentSuccessData && <SandboxNotice />}
           {error && (
             <div style={{
               background: '#fef2f2',
@@ -348,7 +353,9 @@ export function OnlinePaymentModal({ order, onClose, onSuccess }) {
                 >
                   <Lock size={16} />
                   <span>
-                    {loading ? 'در حال برقراری ارتباط با درگاه شاپرک…' : 'تأیید و اتصال به درگاه پرداخت شاپرک'}
+                    {loading
+                      ? (isSandboxMode ? 'در حال برقراری ارتباط با محیط سندباکس…' : 'در حال برقراری ارتباط با درگاه شاپرک…')
+                      : (isSandboxMode ? 'تأیید و اتصال به محیط سندباکس' : 'تأیید و اتصال به درگاه پرداخت شاپرک')}
                   </span>
                 </button>
                 <button

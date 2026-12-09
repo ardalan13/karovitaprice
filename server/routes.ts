@@ -50,7 +50,10 @@ import {
   verifyZibalPayment,
   inquiryZibalTransaction,
   getZibalConfig,
-  processZibalPartnerCommission
+  processZibalPartnerCommission,
+  isSandboxAllowed,
+  createSandboxPayment,
+  voidStaleInitiatedTransactions
 } from './zibalService';
 import {
   generateOfficialTaxInvoiceHtml,
@@ -916,6 +919,14 @@ router.post('/orders', authMiddleware, orderCreationLimiter, async (req: Request
     return res.status(422).json({ message: 'ابتدا اطلاعات کاربری و شرکت را تکمیل کنید.' });
   }
 
+  // سندباکس: فقط شماره‌های مجاز اجازه خرید در محیط تست دارند (قبل از ساخت پیش‌فاکتور و ارسال پیامک)
+  if (getZibalConfig().sandbox && !isSandboxAllowed(user)) {
+    return res.status(403).json({
+      code: 'SANDBOX_RESTRICTED',
+      message: 'در حال حاضر محیط پرداخت در حالت سندباکس (تست) است و خرید فقط برای شماره‌های مجاز فعال است. لطفاً بعداً مجدداً تلاش کنید.',
+    });
+  }
+
   // Enforce rule: User with an unpaid/pending invoice cannot create a new one until previous is paid or cancelled
   const existingPending = db.orders.find(o => o.user_id === user.id && o.status === 'pending' && !o.deleted_at);
   if (existingPending) {
@@ -1056,10 +1067,33 @@ router.post('/orders', authMiddleware, orderCreationLimiter, async (req: Request
 
   // Request payment URL from Zibal
   const zibalConfig = getZibalConfig();
-  const isLiveGateway = !zibalConfig.sandbox && Boolean(zibalConfig.merchant?.trim());
+
+  // --- سندباکس: خرید مستقیم (ماژول/تمدید/افزودن ماژول) باید به صفحه شبیه‌ساز برود ---
+  // (کنترل لیست سفید قبلاً در بالای مسیر انجام شده است)
+  if (zibalConfig.sandbox) {
+    const sim = createSandboxPayment(order, user.id);
+    return res.status(201).json({
+      order_id: order.id,
+      order_number: order.order_number,
+      payment_url: sim.payment_url,
+      trackId: sim.trackId,
+      is_sandbox: true,
+    });
+  }
+
+  if (!zibalConfig.merchant?.trim()) {
+    return res.status(400).json({
+      code: 'MERCHANT_NOT_CONFIGURED',
+      message: 'کد مرچنت زیبال در پنل مدیریت تنظیم نشده است. لطفاً از منوی «درگاه شاپرک»، کد مرچنت را ثبت و ذخیره نمایید.',
+    });
+  }
+
+  // باطل کردن تراکنش‌های initiated مانده از تلاش‌های قبلی (جلوگیری از پندینگ تکراری)
+  voidStaleInitiatedTransactions(order.id);
+
   const zibalRes = await initiateZibalPayment(order, user, clientOrigin);
 
-  if (isLiveGateway && !zibalRes.success) {
+  if (!zibalRes.success) {
     const trackId = 'failed-' + Date.now();
     db.createTransaction(order.id, user.id, trackId, finalAmount);
     const tx = db.transactions.find(t => t.authority === trackId);
@@ -1078,7 +1112,7 @@ router.post('/orders', authMiddleware, orderCreationLimiter, async (req: Request
     });
   }
 
-  const trackId = String(zibalRes.trackId || (isLiveGateway ? 'live-' : 'sandbox-') + Math.random().toString(36).substring(2, 14));
+  const trackId = String(zibalRes.trackId || 'live-' + Math.random().toString(36).substring(2, 14));
   
   db.createTransaction(order.id, user.id, trackId, finalAmount);
   const tx = db.transactions.find(t => t.authority === trackId);
@@ -1629,15 +1663,17 @@ const cancelOrderHandler = (req: Request, res: Response) => {
 router.post('/orders/:id/cancel', authMiddleware, cancelOrderHandler);
 router.delete('/orders/:id', authMiddleware, cancelOrderHandler);
 
-router.get('/payments/gateway-info', authMiddleware, async (_req: Request, res: Response) => {
+router.get('/payments/gateway-info', authMiddleware, async (req: Request, res: Response) => {
   const zibalConfig = getZibalConfig();
   const isSandbox = Boolean(zibalConfig.sandbox);
+  const currentUser = (req as any).user as User;
   return res.json({
     data: {
       gateway: 'zibal',
       name: 'درگاه پرداخت شاپرک زیبال',
       sandbox: isSandbox,
       is_live: !isSandbox,
+      sandbox_allowed: isSandbox ? isSandboxAllowed(currentUser) : false,
       merchant_configured: Boolean(zibalConfig.merchant?.trim()),
     }
   });
@@ -1660,6 +1696,14 @@ router.post('/orders/:id/pay', authMiddleware, async (req: Request, res: Respons
   const zibalConfig = getZibalConfig();
   if (!zibalConfig.enabled) {
     return res.status(400).json({ message: 'درگاه پرداخت شاپرک زیبال در حال حاضر غیرفعال است.' });
+  }
+
+  // سندباکس: فقط شماره‌های مجاز می‌توانند از محیط تست استفاده کنند
+  if (zibalConfig.sandbox && !isSandboxAllowed(user)) {
+    return res.status(403).json({
+      code: 'SANDBOX_RESTRICTED',
+      message: 'در حال حاضر محیط پرداخت در حالت سندباکس (تست) است و خرید فقط برای شماره‌های مجاز فعال است.',
+    });
   }
 
   // Admin Direct Settlement (Only when mode === 'direct' and user is admin)
@@ -1764,26 +1808,7 @@ router.post('/orders/:id/pay', authMiddleware, async (req: Request, res: Respons
     (Boolean(zibalConfig.sandbox) && mode !== 'live');
 
   if (isSandboxMode) {
-    let simTx = db.transactions.find(
-      t => t.order_id === order.id && String(t.authority || '').startsWith('sim-') && t.status === 'initiated'
-    );
-    if (!simTx) {
-      simTx = {
-        id: db.nextTransactionId++,
-        order_id: order.id,
-        user_id: order.user_id,
-        gateway: 'zibal',
-        authority: 'sim-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8),
-        reference_id: null,
-        amount: order.amount,
-        status: 'initiated',
-        raw_response: { mode: 'sandbox_simulation', simulated: true },
-        paid_at: null,
-        created_at: new Date().toISOString(),
-      };
-      db.transactions.push(simTx);
-      db.save();
-    }
+    const sim = createSandboxPayment(order, order.user_id);
 
     return res.json({
       message: 'حالت شبیه‌ساز (سندباکس) فعال است؛ به صفحه پرداخت تستی هدایت می‌شوید.',
@@ -1791,8 +1816,8 @@ router.post('/orders/:id/pay', authMiddleware, async (req: Request, res: Respons
         order_id: order.id,
         order_number: order.order_number,
         amount: order.amount,
-        payment_url: `/api/payment/simulate/${order.id}?trackId=${encodeURIComponent(simTx.authority)}`,
-        trackId: simTx.authority,
+        payment_url: sim.payment_url,
+        trackId: sim.trackId,
         is_redirect: true,
         is_sandbox: true,
       }
@@ -1805,6 +1830,9 @@ router.post('/orders/:id/pay', authMiddleware, async (req: Request, res: Respons
       message: 'کد مرچنت زیبال در پنل مدیریت تنظیم نشده است. لطفاً از منوی «درگاه شاپرک»، کد مرچنت را ثبت و ذخیره نمایید.'
     });
   }
+
+  // باطل کردن تراکنش‌های initiated مانده از تلاش‌های قبلی (جلوگیری از پندینگ تکراری)
+  voidStaleInitiatedTransactions(order.id);
 
   try {
     const clientOrigin = `${req.protocol}://${req.get('host') || 'localhost:3000'}`;
@@ -5180,6 +5208,13 @@ router.put('/admin/gateways/settings', authMiddleware, adminMiddleware, (req: Re
       ...db.gatewaySettings.zibal,
       merchant: typeof zibal.merchant === 'string' ? zibal.merchant.trim() : (db.gatewaySettings.zibal?.merchant || ''),
       sandbox: Boolean(zibal.sandbox),
+      sandbox_whitelist: Array.isArray(zibal.sandbox_whitelist)
+        ? Array.from(new Set(
+            zibal.sandbox_whitelist
+              .map((m: any) => normalizeMobile(String(m ?? '')))
+              .filter((m: string | null): m is string => Boolean(m))
+          ))
+        : (db.gatewaySettings.zibal?.sandbox_whitelist || []),
       enabled: zibal.enabled !== false,
       callback_url: zibal.callback_url || db.gatewaySettings.zibal?.callback_url || '/api/payments/zibal/callback',
       description_prefix: zibal.description_prefix || db.gatewaySettings.zibal?.description_prefix || 'سامانه ابری کارویتا - سفارش #',
