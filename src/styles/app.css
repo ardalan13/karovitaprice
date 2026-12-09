@@ -6691,3 +6691,75 @@ table td {
     gap: 0 !important;
   }
 }
+
+/* ---------- راهنمای فیلدها (tooltip کنار برچسب) ---------- */
+.field-label-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.field-tip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  direction: rtl;
+}
+
+.field-tip-btn {
+  width: 17px;
+  height: 17px;
+  padding: 0;
+  border: 1px solid var(--line, #cbd5e1);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted, #6f7b8f);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.field-tip-btn:hover,
+.field-tip-btn:focus-visible {
+  background: var(--blue-50, #f0f7ff);
+  border-color: var(--blue-500, #3b82f6);
+  color: var(--blue-700, #1d4ed8);
+  outline: none;
+}
+
+.field-tip-bubble {
+  display: none;
+  position: absolute;
+  top: calc(100% + 7px);
+  inset-inline-start: 0;
+  width: max-content;
+  max-width: min(260px, 78vw);
+  background: #0f172a;
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 400;
+  line-height: 1.8;
+  padding: 8px 10px;
+  border-radius: 8px;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.28);
+  z-index: 70;
+  text-align: right;
+}
+
+.field-tip:hover .field-tip-bubble,
+.field-tip.is-open .field-tip-bubble {
+  display: block;
+}
+
+@media (max-width: 520px) {
+  .field-tip-bubble {
+    max-width: 70vw;
+  }
+}
