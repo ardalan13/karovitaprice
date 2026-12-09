@@ -17,8 +17,28 @@ import {
   Check,
 } from 'lucide-react';
 import { api } from '../../services/api';
+import {
+  JALALI_MONTHS,
+  isoToJalali,
+  jalaliToIso,
+  jalaliMonthDays,
+  todayJalali,
+  formatJalaliIso,
+  toFaDigits,
+} from '../../utils/jalali';
 
 const date = d => d ? new Date(d).toLocaleDateString('fa-IR') : '—';
+
+const expirySelectStyle = {
+  width: '100%',
+  padding: '9px 12px',
+  borderRadius: '8px',
+  border: '1.5px solid #cbd5e1',
+  background: '#ffffff',
+  fontSize: '13px',
+  fontWeight: 600,
+  outline: 'none',
+};
 
 function getRemainingDays(expiresAt, status) {
   if (status === 'cancelled') return { text: 'اشتراک لغو شده', days: -9999, type: 'cancelled' };
@@ -108,6 +128,38 @@ export function AdminSubscriptionsManagement({ onReloadParent }) {
     const base = editExpiresAt ? new Date(editExpiresAt) : new Date();
     const target = new Date(base.getTime() + days * 24 * 60 * 60 * 1000);
     setEditExpiresAt(target.toISOString().split('T')[0]);
+  };
+
+  // تاریخ انقضا فقط به صورت شمسی نمایش و ویرایش می‌شود؛ ذخیره‌سازی همان ISO میلادی می‌ماند.
+  const editJalali = useMemo(() => isoToJalali(editExpiresAt), [editExpiresAt]);
+
+  const jalaliYearOptions = useMemo(() => {
+    // بازه سال‌ها ثابت و بر مبنای سال جاری است (نه بر مبنای مقدار فعلی فیلد)،
+    // وگرنه با تغییر سال، گزینه‌ها جابه‌جا می‌شدند و برگشتن به سال‌های قبل سخت می‌شد.
+    const base = todayJalali().jy;
+    const years = [];
+    for (let y = base - 5; y <= base + 15; y += 1) years.push(y);
+    if (editJalali && !years.includes(editJalali.jy)) years.push(editJalali.jy);
+    years.sort((a, b) => a - b);
+    return years;
+  }, [editJalali]);
+
+  const handleJalaliChange = (part, rawValue) => {
+    const current = isoToJalali(editExpiresAt) || todayJalali();
+    let { jy, jm, jd } = current;
+    const value = Number(rawValue);
+    if (!Number.isFinite(value) || value < 1) return;
+    if (part === 'jy') jy = value;
+    if (part === 'jm') jm = value;
+    if (part === 'jd') jd = value;
+    const maxDay = jalaliMonthDays(jy, jm);
+    if (jd > maxDay) jd = maxDay;
+    setEditExpiresAt(jalaliToIso(jy, jm, jd));
+  };
+
+  const handleSetExpiryToday = () => {
+    const today = todayJalali();
+    setEditExpiresAt(jalaliToIso(today.jy, today.jm, today.jd));
   };
 
   const handleSaveModal = async () => {
@@ -1119,22 +1171,67 @@ export function AdminSubscriptionsManagement({ onReloadParent }) {
               </div>
               <div>
                 <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
-                  تاریخ انقضای جدید:
+                  تاریخ انقضای جدید (شمسی):
                 </label>
-                <input
-                  type="date"
-                  value={editExpiresAt}
-                  onChange={e => setEditExpiresAt(e.target.value)}
-                  style={{
-                    width: '100%',
-                    padding: '9px 12px',
-                    borderRadius: '8px',
-                    border: '1.5px solid #cbd5e1',
-                    fontSize: '13px',
-                    fontWeight: 600,
-                    outline: 'none'
-                  }}
-                />
+                {editJalali ? (
+                  <>
+                    <div style={{ display: 'grid', gridTemplateColumns: '0.9fr 1.3fr 1fr', gap: '8px' }}>
+                      <select
+                        value={String(editJalali.jd)}
+                        onChange={e => handleJalaliChange('jd', e.target.value)}
+                        aria-label="روز"
+                        style={expirySelectStyle}
+                      >
+                        {Array.from({ length: jalaliMonthDays(editJalali.jy, editJalali.jm) }, (_, i) => i + 1).map(d => (
+                          <option key={d} value={String(d)}>{toFaDigits(d)}</option>
+                        ))}
+                      </select>
+                      <select
+                        value={String(editJalali.jm)}
+                        onChange={e => handleJalaliChange('jm', e.target.value)}
+                        aria-label="ماه"
+                        style={expirySelectStyle}
+                      >
+                        {JALALI_MONTHS.map((name, i) => (
+                          <option key={name} value={String(i + 1)}>{name}</option>
+                        ))}
+                      </select>
+                      <select
+                        value={String(editJalali.jy)}
+                        onChange={e => handleJalaliChange('jy', e.target.value)}
+                        aria-label="سال"
+                        style={expirySelectStyle}
+                      >
+                        {jalaliYearOptions.map(y => (
+                          <option key={y} value={String(y)}>{toFaDigits(y)}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div style={{ marginTop: '6px', fontSize: '11.5px', color: '#64748b' }}>
+                      تاریخ انتخاب‌شده: <b style={{ color: '#0f172a' }}>{formatJalaliIso(editExpiresAt)}</b>
+                    </div>
+                  </>
+                ) : (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: '12.5px', color: '#64748b' }}>بدون تاریخ انقضا</span>
+                    <button
+                      type="button"
+                      onClick={handleSetExpiryToday}
+                      style={{
+                        background: '#eff6ff',
+                        border: '1px solid #bfdbfe',
+                        color: '#1d4ed8',
+                        borderRadius: '6px',
+                        padding: '4px 8px',
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        cursor: 'pointer'
+                      }}
+                    >
+                      تعیین از امروز
+                    </button>
+                  </div>
+                )}
                 
                 <div style={{ marginTop: '8px', display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                   <span style={{ fontSize: '11.5px', color: '#64748b', alignSelf: 'center' }}>افزایش سریع:</span>
