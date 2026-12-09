@@ -1,0 +1,195 @@
+import { db, User } from './db';
+
+// ============================================================================
+// REFERRAL SERVICE (ماژول معرفی — فاز اول: بدون پورسانت، بدون قرارداد، بدون تاییدیه)
+// هر کاربر یک کد معرف دارد؛ این ماژول فقط کد/لینک/لیست معرفی‌شده‌ها را نگه می‌دارد.
+// ============================================================================
+
+export type ReferralUserRow = {
+  id: number;
+  first_name: string | null;
+  last_name: string | null;
+  mobile_masked: string | null;
+  paid_orders_count: number;
+  purchased: boolean;
+  created_at: string;
+};
+
+const CODE_LENGTH = 6;
+const CODE_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+
+export function normalizeReferralCode(input?: string | null): string {
+  return String(input || '').toUpperCase().replace(/[^A-Z0-9]/g, '').trim().slice(0, 12);
+}
+
+function existingCodes(): Set<string> {
+  const used = new Set<string>();
+  for (const u of db.users) {
+    if (u.referral_code) used.add(u.referral_code.toUpperCase());
+  }
+  return used;
+}
+
+export function generateReferralCode(): string {
+  const used = existingCodes();
+  for (let attempt = 0; attempt < 500; attempt++) {
+    let code = '';
+    for (let i = 0; i < CODE_LENGTH; i++) {
+      code += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
+    }
+    if (!used.has(code)) return code;
+  }
+  return 'REF' + Date.now().toString(36).toUpperCase().slice(0, 8);
+}
+
+/** کد معرف کاربر را تولید می‌کند در صورتی که نداشته باشد (برای همه کاربران) */
+export function ensureReferralCode(userId: number): string {
+  const user = db.getUserById(userId);
+  if (!user) return '';
+  if (user.referral_code) return user.referral_code;
+  const code = generateReferralCode();
+  user.referral_code = code;
+  user.updated_at = new Date().toISOString();
+  db.saveToFile();
+  return code;
+}
+
+export function getUserByReferralCode(input?: string | null): User | undefined {
+  const normalized = normalizeReferralCode(input);
+  if (!normalized) return undefined;
+  return db.users.find(u => u.referral_code && u.referral_code.toUpperCase() === normalized);
+}
+
+export function getReferredUsers(referrerId: number): User[] {
+  return (db.users || []).filter(u => Number(u.referredBy) === Number(referrerId) && !u.deleted_at);
+}
+
+function paidOrdersCount(userId: number): number {
+  return (db.orders || []).filter(o => o.user_id === userId && o.status === 'paid').length;
+}
+
+export function maskMobile(mobile: string | null | undefined): string | null {
+  if (!mobile) return null;
+  return `${mobile.slice(0, 4)}***${mobile.slice(-4)}`;
+}
+
+export function referralUserRow(u: User): ReferralUserRow {
+  const count = paidOrdersCount(u.id);
+  return {
+    id: u.id,
+    first_name: u.first_name,
+    last_name: u.last_name,
+    mobile_masked: maskMobile(u.mobile),
+    paid_orders_count: count,
+    purchased: count > 0,
+    created_at: u.created_at,
+  };
+}
+
+export function getReferralLink(code?: string | null): string | null {
+  const normalized = normalizeReferralCode(code);
+  if (!normalized) return null;
+  const base = (process.env.APP_URL || 'https://app.karovita.ir').replace(/\/+$/, '');
+  return `${base}/?ref=${normalized}`;
+}
+
+/** کل اطلاعات معرف یک کاربر: کد، لینک، تعداد معرفی‌شده و وضعیت خرید آنها */
+export function getReferralSummary(userId: number) {
+  const user = db.getUserById(userId);
+  const code = user ? ensureReferralCode(userId) : '';
+  const referred = user ? getReferredUsers(userId) : [];
+  const rows = referred.map(referralUserRow);
+  return {
+    referral_code: code || null,
+    referral_link: getReferralLink(code),
+    referred_count: rows.length,
+    purchased_count: rows.filter(r => r.purchased).length,
+    referred_users: rows,
+  };
+}
+
+export type RegisterReferralResult = {
+  success: boolean;
+  message: string;
+  data?: { user_id: number; referral_code: string | null };
+};
+
+/** ثبت کد معرف برای کاربر جدید (فقط یک‌بار، بدون خودمعرفی و بدون چرخه) */
+export function registerReferral(referredUserId: number, referralCode: string): RegisterReferralResult {
+  const normalized = normalizeReferralCode(referralCode);
+  if (!normalized) {
+    return { success: false, message: 'کد معرف نامعتبر است.' };
+  }
+
+  const referredUser = db.getUserById(referredUserId);
+  if (!referredUser) {
+    return { success: false, message: 'کاربر یافت نشد.' };
+  }
+
+  const referrer = getUserByReferralCode(normalized);
+  if (!referrer) {
+    return { success: false, message: 'کد معرف یافت نشد.' };
+  }
+
+  if (referrer.id === referredUserId) {
+    return { success: false, message: 'امکان استفاده از کد معرف خودتان وجود ندارد.' };
+  }
+
+  if (referredUser.referredBy) {
+    return { success: false, message: 'برای این کاربر قبلاً کد معرف ثبت شده است.' };
+  }
+
+  referredUser.referredBy = referrer.id;
+  referredUser.updated_at = new Date().toISOString();
+  db.saveToFile();
+
+  return {
+    success: true,
+    message: 'کد معرف با موفقیت ثبت شد.',
+    data: { user_id: referrer.id, referral_code: referrer.referral_code || null },
+  };
+}
+
+export type ColleagueRow = {
+  id: number;
+  display_name: string;
+  display_mobile: string | null;
+  referral_code: string | null;
+  referred_users_count: number;
+  purchased_referrals_count: number;
+  created_at: string;
+};
+
+/** لیست همکاران برای پنل ادمین: نام، موبایل، کد معرف و تعداد معرفی‌شده‌ها */
+export function listColleagues(query?: string): ColleagueRow[] {
+  const q = String(query || '').trim().toLowerCase();
+  const rows: ColleagueRow[] = (db.users || [])
+    .filter(u => !u.deleted_at)
+    .map(u => {
+      const referred = getReferredUsers(u.id);
+      const purchased = referred.filter(r => paidOrdersCount(r.id) > 0).length;
+      return {
+        id: u.id,
+        display_name:
+          [u.first_name, u.last_name].filter(Boolean).join(' ').trim() ||
+          (u as any).name ||
+          `کاربر #${u.id}`,
+        display_mobile: u.mobile || null,
+        referral_code: u.referral_code || null,
+        referred_users_count: referred.length,
+        purchased_referrals_count: purchased,
+        created_at: u.created_at,
+      } as ColleagueRow;
+    })
+    .filter(r => {
+      if (!q) return true;
+      return (
+        String(r.display_name || '').toLowerCase().includes(q) ||
+        String(r.display_mobile || '').includes(q) ||
+        String(r.referral_code || '').toLowerCase().includes(q)
+      );
+    })
+    .sort((a, b) => b.referred_users_count - a.referred_users_count || b.id - a.id);
+
+  return rows;
+}
