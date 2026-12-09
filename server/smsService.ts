@@ -27,22 +27,20 @@ export interface SmsHealthStatus {
   details?: Record<string, any>;
 }
 
-const SMS_IR_DEFAULT_KEY = 'ocv39CACg6Vg3cg3DbY3mUwfOti7dktYUwksl3jA3Jt1qI0z';
-const SMS_IR_DEFAULT_TEMPLATE = 418155;
 
 /**
  * Get active SMS Gateway configuration from DB or defaults
  */
 export function getSmsConfig() {
   return db.gatewaySettings?.sms || {
-    apiKey: process.env.SMS_IR_API_KEY || SMS_IR_DEFAULT_KEY,
-    lineNumber: process.env.SMS_IR_LINE_NUMBER || '30007732',
+    apiKey: process.env.SMS_IR_API_KEY || '',
+    lineNumber: process.env.SMS_IR_LINE_NUMBER || '',
     provider: 'sms_ir',
     enabled: true,
     auto_reminders_enabled: true,
     templates: {
       otp: {
-        id: Number(process.env.SMS_IR_TEMPLATE_ID) || 418155,
+        id: Number(process.env.SMS_IR_TEMPLATE_ID) || 0,
         enabled: true,
         title: 'کد احراز هویت و ورود یکبار مصرف (OTP)',
         description: 'ارسال فوری کد ورود ۵ رقمی کاربر با خطوط خدماتی بدون بلک‌لیست',
@@ -50,7 +48,7 @@ export function getSmsConfig() {
         required_params: ['CODE'],
       },
       invoice_issued: {
-        id: Number(process.env.SMS_IR_TEMPLATE_INVOICE) || 418155,
+        id: Number(process.env.SMS_IR_TEMPLATE_INVOICE) || 0,
         enabled: true,
         title: 'صدور پیش‌فاکتور جدید و سفارش خرید',
         description: 'اطلاع‌رسانی صدور پیش‌فاکتور جدید و لینک تسویه حساب به کاربر',
@@ -58,7 +56,7 @@ export function getSmsConfig() {
         required_params: ['CUSTOMER', 'ORDER', 'AMOUNT'],
       },
       sub_expiry_7days: {
-        id: Number(process.env.SMS_IR_TEMPLATE_EXPIRY_7) || 418157,
+        id: Number(process.env.SMS_IR_TEMPLATE_EXPIRY_7) || 0,
         enabled: true,
         title: 'یادآوری ۷ روز مانده به پایان اشتراک',
         description: 'ارسال هشدار تمدید اشتراک ۷ روز قبل از غیرفعال‌سازی دسترسی‌های سازمانی',
@@ -66,7 +64,7 @@ export function getSmsConfig() {
         required_params: ['CUSTOMER', 'DAYS', 'TITLE'],
       },
       sub_expiry_3days: {
-        id: Number(process.env.SMS_IR_TEMPLATE_EXPIRY_3) || 418158,
+        id: Number(process.env.SMS_IR_TEMPLATE_EXPIRY_3) || 0,
         enabled: true,
         title: 'یادآوری فوری ۳ روز مانده به انقضای اشتراک',
         description: 'ارسال هشدار فوری تمدید اشتراک جهت جلوگیری از انقطاع سرویس‌ها',
@@ -74,7 +72,7 @@ export function getSmsConfig() {
         required_params: ['CUSTOMER', 'DAYS', 'TITLE'],
       },
       ticket_created: {
-        id: Number(process.env.SMS_IR_TEMPLATE_TICKET) || 418159,
+        id: Number(process.env.SMS_IR_TEMPLATE_TICKET) || 0,
         enabled: true,
         title: 'ثبت و پیگیری تیکت پشتیبانی جدید',
         description: 'اطلاع‌رسانی شماره پیگیری و دریافت تیکت جدید به کاربر و کارشناس پشتیبانی',
@@ -82,7 +80,7 @@ export function getSmsConfig() {
         required_params: ['CUSTOMER', 'TICKET', 'SUBJECT'],
       },
       payment_success: {
-        id: Number(process.env.SMS_IR_TEMPLATE_PAYMENT) || 418155,
+        id: Number(process.env.SMS_IR_TEMPLATE_PAYMENT) || 0,
         enabled: true,
         title: 'تسویه موفق فاکتور و تایید تراکنش شاپرک',
         description: 'ارسال شناسه پیگیری بانکی شاپرک و تایید فعال‌سازی سرویس پس از پرداخت آنلاین',
@@ -122,13 +120,22 @@ export async function sendTemplateSms(options: {
   userName?: string;
 }): Promise<SmsSendResult> {
   const config = getSmsConfig();
-  const apiKey = config.apiKey || process.env.SMS_IR_API_KEY || SMS_IR_DEFAULT_KEY;
+  const apiKey = config.apiKey || process.env.SMS_IR_API_KEY || '';
   const tpl = findTemplateConfig(config, options.eventType);
 
   // 1. Global switch check
   if (config.enabled === false) {
     console.log(`[SMS Service] SMS Gateway is globally disabled. Skipping dispatch for ${options.mobile}`);
     return { success: false, error: 'سامانه پیامک در پنل مدیریت غیرفعال است.' };
+  }
+
+  // 1b. Strict check: an API key must be configured before any dispatch.
+  // No hardcoded fallback key exists on purpose: a missing key must fail loudly here
+  // instead of silently sending from a retired sms.ir panel.
+  if (!apiKey) {
+    const errMsg = 'کلید وب‌سرویس پیامک (API Key) تنظیم نشده است. ارسال پیامک لغو شد.';
+    console.log(`[SMS Service] ${errMsg}`);
+    return { success: false, error: errMsg };
   }
 
   // Resolve templateId: prioritize explicit option, otherwise read from template config
@@ -520,7 +527,17 @@ export async function checkAndSendSubscriptionExpiryReminders(): Promise<{
  */
 export async function checkSmsProviderHealth(): Promise<SmsHealthStatus> {
   const config = getSmsConfig();
-  const apiKey = config.apiKey || process.env.SMS_IR_API_KEY || SMS_IR_DEFAULT_KEY;
+  const apiKey = config.apiKey || process.env.SMS_IR_API_KEY || '';
+
+  if (!apiKey) {
+    return {
+      status: 'unhealthy',
+      provider: 'SMS.ir (Fast Send REST v1)',
+      configured: false,
+      reachable: false,
+      message: 'کلید وب‌سرویس پیامک (API Key) تنظیم نشده است.',
+    };
+  }
 
   const startTime = Date.now();
   try {
