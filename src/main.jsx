@@ -657,18 +657,12 @@ function UserInfo() {
       return { first_name: '', last_name: '', email: '' };
     }
   });
-  const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [hasErpPassword, setHasErpPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     api('/onboarding')
       .then(r => {
-        if (r?.has_erp_password) {
-          setHasErpPassword(true);
-        }
         if (r && r.user) {
           setF(prev => {
             const next = {
@@ -698,15 +692,6 @@ function UserInfo() {
     if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       return setError('وارد کردن ایمیل معتبر الزامی است.');
     }
-    if (!hasErpPassword && password.length < 8) {
-      return setError('رمز عبور پنل ERP باید حداقل ۸ کاراکتر باشد.');
-    }
-    if (password && password.length < 8) {
-      return setError('رمز عبور پنل ERP باید حداقل ۸ کاراکتر باشد.');
-    }
-    if (password && password !== confirmPassword) {
-      return setError('تکرار رمز عبور مطابقت ندارد.');
-    }
     try {
       setLoading(true);
       setError('');
@@ -716,7 +701,6 @@ function UserInfo() {
           first_name: f.first_name.trim(),
           last_name: f.last_name.trim(),
           email: cleanEmail,
-          ...(password ? { password } : {}),
         }),
       });
       localStorage.setItem('draft_onboard_user', JSON.stringify({ ...f, email: cleanEmail }));
@@ -736,10 +720,10 @@ function UserInfo() {
   return (
     <Onboard active={1}>
       <h1>اطلاعات کاربری</h1>
-      <p>ایمیل و رمز عبور زیر برای ورود مستقیم با پسورد به پنل ERP اختصاصی شما استفاده می‌شود.</p>
+      <p>ایمیل شما برای ورود و ارتباطات پنل ERP اختصاصی کارویتا استفاده می‌شود.</p>
       <div className="form-grid">
-        <Field label="نام" value={f.first_name} set={v => handleChange('first_name', v)} />
-        <Field label="نام خانوادگی" value={f.last_name} set={v => handleChange('last_name', v)} />
+        <Field label="نام (الزامی)" value={f.first_name} set={v => handleChange('first_name', v)} />
+        <Field label="نام خانوادگی (الزامی)" value={f.last_name} set={v => handleChange('last_name', v)} />
         <Field
           wide
           label="ایمیل (الزامی)"
@@ -748,24 +732,6 @@ function UserInfo() {
           placeholder="name@company.com"
           value={f.email}
           set={v => handleChange('email', v)}
-        />
-        <Field
-          label={hasErpPassword ? 'رمز عبور جدید پنل ERP (اختیاری)' : 'رمز عبور پنل ERP (الزامی)'}
-          type="password"
-          dir="ltr"
-          autoComplete="new-password"
-          placeholder="حداقل ۸ کاراکتر"
-          value={password}
-          set={setPassword}
-        />
-        <Field
-          label="تکرار رمز عبور پنل ERP"
-          type="password"
-          dir="ltr"
-          autoComplete="new-password"
-          placeholder="تکرار رمز عبور"
-          value={confirmPassword}
-          set={setConfirmPassword}
         />
       </div>
       {error && <div className="alert error">{error}</div>}
@@ -831,17 +797,8 @@ function Company() {
   };
 
   async function submit() {
-    if (!f.name?.trim()) {
-      return setError('لطفاً نام شرکت یا کسب‌وکار خود را وارد کنید.');
-    }
     if (!f.industry || !f.industry.trim()) {
       return setError('انتخاب حوزه فعالیت (صنف تخصصی) الزامی است.');
-    }
-    if (!f.employee_count) {
-      return setError('لطفاً تعداد کارکنان را مشخص فرمایید.');
-    }
-    if (!f.job_title) {
-      return setError('لطفاً سمت خود در شرکت را مشخص فرمایید.');
     }
 
     try {
@@ -898,10 +855,10 @@ function Company() {
       <h1>مشخصات شرکت</h1>
       <p>برای پیشنهاد بهترین اشتراک و پیکربندی ماژول‌ها، صنف و کسب‌وکار خود را معرفی کنید.</p>
       <div className="form-grid">
-        <Field label="نام شرکت یا کسب‌وکار" value={f.name} set={v => handleChange('name', v)} />
-        <Field label="تعداد کارکنان" type="number" value={f.employee_count} set={v => handleChange('employee_count', v)} />
+        <Field label="نام شرکت یا کسب‌وکار (اختیاری)" value={f.name} set={v => handleChange('name', v)} />
+        <Field label="تعداد کارکنان (اختیاری)" type="number" min="0" value={f.employee_count} set={v => handleChange('employee_count', v)} />
         <label>
-          حوزه فعالیت (صنف تخصصی)
+          حوزه فعالیت (صنف تخصصی) (الزامی)
           <select 
             value={currentPresetValue} 
             onChange={e => handleChange('industry', e.target.value)}
@@ -917,7 +874,7 @@ function Company() {
           </select>
         </label>
         <label>
-          سمت شما
+          سمت شما (اختیاری)
           <select value={f.job_title} onChange={e => handleChange('job_title', e.target.value)}>
             <option value="">انتخاب کنید</option>
             {JOB_TITLE_OPTIONS.map(opt => (
