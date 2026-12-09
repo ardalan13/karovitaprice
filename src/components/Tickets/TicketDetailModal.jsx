@@ -24,6 +24,7 @@ import {
 import { api } from '../../services/api';
 import { getStoredRole } from '../../services/authStorage';
 import { TicketStatusBadge, getStatusLabel } from './TicketStatusBadge';
+import { FieldLabel } from '../Common/FieldTip';
 
 export function TicketDetailModal({ 
   ticketId, 
@@ -517,6 +518,7 @@ export function TicketDetailModal({
               </div>
             ) : (
               <form onSubmit={handleSendReply}>
+                <FieldLabel tip="پاسخ یا توضیح خود را برای پشتیبانی بنویسید.">پاسخ شما</FieldLabel>
                 <textarea 
                   rows={3}
                   placeholder={isStaff ? 'پاسخ پشتیبان به کاربر را اینجا بنویسید...' : 'پاسخ خود را اینجا بنویسید...'}

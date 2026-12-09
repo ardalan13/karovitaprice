@@ -17,6 +17,7 @@ import { TicketTabs } from './TicketTabs';
 import { TicketStatusBadge } from './TicketStatusBadge';
 import { NewTicketModal } from './NewTicketModal';
 import { TicketDetailModal } from './TicketDetailModal';
+import FieldTip from '../Common/FieldTip';
 
 export function UserTicketsView() {
   const [tab, setTab] = useState('all');
@@ -133,6 +134,7 @@ export function UserTicketsView() {
               پاک‌کردن
             </button>
           )}
+          <FieldTip text="جستجو در موضوع، شماره تیکت، دپارتمان یا متن پیام‌ها." />
         </div>
       </div>
 

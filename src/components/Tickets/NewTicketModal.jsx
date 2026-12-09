@@ -14,6 +14,7 @@ import {
   Trash2 
 } from 'lucide-react';
 import { api } from '../../services/api';
+import { FieldLabel } from '../Common/FieldTip';
 
 const deptIcons = {
   ShoppingBag: ShoppingBag,
@@ -201,7 +202,7 @@ export function NewTicketModal({ onClose, onSuccess }) {
             <div style={{ display: 'grid', gap: 14 }}>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                 <label style={{ display: 'grid', gap: 6, fontSize: 13, color: '#475569' }}>
-                  دپارتمان انتخاب‌شده:
+                  <FieldLabel tip="همان دپارتمانی که در مرحله قبل انتخاب کردید؛ با دکمه «تغییر» قابل عوض‌کردن است.">دپارتمان انتخاب‌شده:</FieldLabel>
                   <div style={{ 
                     height: 44, 
                     border: '1px solid #dce2ea', 
@@ -228,7 +229,7 @@ export function NewTicketModal({ onClose, onSuccess }) {
                 </label>
 
                 <label style={{ display: 'grid', gap: 6, fontSize: 13, color: '#475569' }}>
-                  اشتراک / سرویس مربوطه:
+                  <FieldLabel tip="اشتراکی که مشکلش را دارید؛ برای موضوعات عمومی «سرویس عمومی / سایر خدمات» را انتخاب کنید.">اشتراک / سرویس مربوطه:</FieldLabel>
                   <select 
                     value={serviceName} 
                     onChange={e => setServiceName(e.target.value)}
@@ -251,7 +252,7 @@ export function NewTicketModal({ onClose, onSuccess }) {
               </div>
 
               <label style={{ display: 'grid', gap: 6, fontSize: 13, color: '#475569' }}>
-                موضوع تیکت: *
+                <FieldLabel tip="یک جمله کوتاه از مشکل یا درخواست؛ مثال: خطا در اتصال درگاه پرداخت.">موضوع تیکت: *</FieldLabel>
                 <input 
                   type="text" 
                   required
@@ -263,7 +264,7 @@ export function NewTicketModal({ onClose, onSuccess }) {
               </label>
 
               <label style={{ display: 'grid', gap: 6, fontSize: 13, color: '#475569' }}>
-                متن پیام: *
+                <FieldLabel tip="جزئیات مشکل، زمان وقوع و متن خطا را کامل بنویسید تا سریع‌تر پاسخ بگیرید.">متن پیام: *</FieldLabel>
                 <textarea 
                   rows={5}
                   required
@@ -303,7 +304,7 @@ export function NewTicketModal({ onClose, onSuccess }) {
               <div>
                 <label className="attach-btn-label">
                   <Paperclip size={16} />
-                  پیوست فایل (تصویر، PDF، Zip - حداکثر ۱۰MB)
+                  <FieldLabel tip="اسکرین‌شات خطا یا فایل مرتبط؛ حداکثر ۱۰MB برای هر فایل.">پیوست فایل (تصویر، PDF، Zip - حداکثر ۱۰MB)</FieldLabel>
                   <input 
                     type="file" 
                     multiple 

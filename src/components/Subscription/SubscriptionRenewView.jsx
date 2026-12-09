@@ -34,6 +34,7 @@ import { ErpCredentialsModal } from './ErpCredentialsModal';
 import { DEFAULT_MODULES } from '../PricingConfigurator/configuratorData';
 import { getModulePersianTitle } from './SubscriptionDetailsModal';
 import { calculateSubscriptionMonths } from '../../utils/subscriptionPeriod';
+import FieldTip from '../Common/FieldTip';
 
 const PERIOD_CONFIG = {
   '3_months': {
@@ -745,6 +746,7 @@ export function SubscriptionRenewView({ subscription, user, onBack, onUpdated })
                   </button>
                 )}
               </div>
+              <FieldTip text="جستجو در نام، توضیح و کارکرد ماژول‌های افزودنی برای پیدا کردن سریع." />
 
               {/* Category Filter Pills */}
               {addonCategories.length > 0 && (
