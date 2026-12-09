@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Minus, Plus, Sparkles, AlertCircle, CheckCircle2, Tag, X } from 'lucide-react';
 import { formatPrice, toPersianDigits } from './configuratorData';
+import { SandboxNotice } from '../Payments/SandboxNotice';
 
 export function SummarySidebar({
   selectedModules = [],
@@ -358,6 +359,7 @@ export function SummarySidebar({
 
         {/* 7. Action Buttons */}
         <div className="erp-actions-group">
+          <SandboxNotice />
           {hasPendingInvoice && (
             <div style={{
               background: '#fffbeb',
