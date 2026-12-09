@@ -8,6 +8,7 @@ import { initPerformanceMonitoring } from './services/vitals';
 import { registerServiceWorker } from './services/pwa';
 import { saveAuthState, getAuthToken, getStoredRole, saveStoredRole, clearAuthState } from './services/authStorage';
 import { UserTicketsView } from './components/Tickets/UserTicketsView';
+import { FieldLabel } from './components/Common/FieldTip';
 
 // Initialize Unified Local Error Logger & Web Vitals Monitoring at application startup
 initClientLogger();
@@ -320,7 +321,7 @@ function Auth({ defaultIntent }) {
       <div className="single-form">
         {stage === 'mobile' ? (
           <label>
-            شماره موبایل
+            <FieldLabel tip="کد تأیید ۵ رقمی به همین شماره پیامک می‌شود و ورود شما با همین شماره است.">شماره موبایل</FieldLabel>
             <input
               dir="ltr"
               value={mobile}
@@ -344,7 +345,7 @@ function Auth({ defaultIntent }) {
           </label>
         ) : (
           <label>
-            کد تأیید پیامکی (۵ رقم)
+            <FieldLabel tip="کد ۵ رقمی پیامک‌شده را وارد کنید؛ اگر منقضی شد دوباره درخواست کد بدهید.">کد تأیید پیامکی (۵ رقم)</FieldLabel>
             <div style={{ position: 'relative' }}>
               <input
                 ref={codeInputRef}
@@ -562,7 +563,7 @@ function DomainSetup() {
       <p>آدرس پنل ERP اختصاصی شرکت شما به این صورت ساخته می‌شود.</p>
       <div style={{ marginTop: 18, marginBottom: 12 }}>
         <label style={{ display: 'block', fontWeight: 700, fontSize: 14, color: '#1e293b', marginBottom: 8 }}>
-          نام دامنه دلخواه
+          <FieldLabel tip="فقط حروف انگلیسی کوچک، اعداد و خط تیره؛ حداقل ۳ کاراکتر. آدرس پنل شما my-company.erp.karovita.ir می‌شود.">نام دامنه دلخواه</FieldLabel>
         </label>
         <div
           dir="ltr"
@@ -722,11 +723,12 @@ function UserInfo() {
       <h1>اطلاعات کاربری</h1>
       <p>ایمیل شما برای ورود و ارتباطات پنل ERP اختصاصی کارویتا استفاده می‌شود.</p>
       <div className="form-grid">
-        <Field label="نام (الزامی)" value={f.first_name} set={v => handleChange('first_name', v)} />
-        <Field label="نام خانوادگی (الزامی)" value={f.last_name} set={v => handleChange('last_name', v)} />
+        <Field label="نام (الزامی)" tip="همین نام در فاکتورها و پنل نمایش داده می‌شود." value={f.first_name} set={v => handleChange('first_name', v)} />
+        <Field label="نام خانوادگی (الزامی)" tip="در فاکتور رسمی و قراردادها درج می‌شود." value={f.last_name} set={v => handleChange('last_name', v)} />
         <Field
           wide
           label="ایمیل (الزامی)"
+          tip="برای ورود با رمز عبور و دریافت اعلان‌ها و اطلاعات اشتراک استفاده می‌شود."
           type="email"
           dir="ltr"
           placeholder="name@company.com"
@@ -855,10 +857,10 @@ function Company() {
       <h1>مشخصات شرکت</h1>
       <p>برای پیشنهاد بهترین اشتراک و پیکربندی ماژول‌ها، صنف و کسب‌وکار خود را معرفی کنید.</p>
       <div className="form-grid">
-        <Field label="نام شرکت یا کسب‌وکار (اختیاری)" value={f.name} set={v => handleChange('name', v)} />
-        <Field label="تعداد کارکنان (اختیاری)" type="number" min="0" value={f.employee_count} set={v => handleChange('employee_count', v)} />
+        <Field label="نام شرکت یا کسب‌وکار (اختیاری)" tip="نام رسمی شرکت یا کسب‌وکار شما برای پیشنهاد اشتراک و ماژول‌ها." value={f.name} set={v => handleChange('name', v)} />
+        <Field label="تعداد کارکنان (اختیاری)" tip="برای انتخاب پکیج مناسب و محاسبه قیمت اشتراک." type="number" min="0" value={f.employee_count} set={v => handleChange('employee_count', v)} />
         <label>
-          حوزه فعالیت (صنف تخصصی) (الزامی)
+          <FieldLabel tip="صنفی که بیشترین فعالیت شماست؛ ماژول‌های پیشنهادی بر اساس آن انتخاب می‌شود.">حوزه فعالیت (صنف تخصصی) (الزامی)</FieldLabel>
           <select 
             value={currentPresetValue} 
             onChange={e => handleChange('industry', e.target.value)}
@@ -874,7 +876,7 @@ function Company() {
           </select>
         </label>
         <label>
-          سمت شما (اختیاری)
+          <FieldLabel tip="سمت شما در شرکت، برای تنظیم سطح دسترسی در پنل.">سمت شما (اختیاری)</FieldLabel>
           <select value={f.job_title} onChange={e => handleChange('job_title', e.target.value)}>
             <option value="">انتخاب کنید</option>
             {JOB_TITLE_OPTIONS.map(opt => (
@@ -898,10 +900,10 @@ function Company() {
   );
 }
 
-function Field({ label, value, set, type = 'text', wide, disabled = false, placeholder = '', ...rest }) {
+function Field({ label, tip, value, set, type = 'text', wide, disabled = false, placeholder = '', ...rest }) {
   return (
     <label className={wide ? 'wide' : ''}>
-      {label}
+      <FieldLabel tip={tip}>{label}</FieldLabel>
       <input 
         type={type} 
         value={value ?? ''} 
@@ -1096,18 +1098,21 @@ function ProfileSettings({ user, onUpdateUser }) {
       <div className="form-grid profile" style={{ marginTop: '16px' }}>
         <Field 
           label="نام" 
+          tip="همین نام در فاکتورها و پنل نمایش داده می‌شود."
           value={profile.first_name} 
           disabled={!isEditing}
           set={v => setProfile({ ...profile, first_name: v })} 
         />
         <Field 
           label="نام خانوادگی" 
+          tip="در فاکتور رسمی و قراردادها درج می‌شود."
           value={profile.last_name} 
           disabled={!isEditing}
           set={v => setProfile({ ...profile, last_name: v })} 
         />
         <Field 
           label="کد ملی" 
+          tip="۱۰ رقم بدون خط تیره و فاصله؛ برای فاکتور رسمی لازم است."
           value={profile.national_code} 
           disabled={!isEditing}
           placeholder="کد ملی ۱۰ رقمی"
@@ -1117,12 +1122,14 @@ function ProfileSettings({ user, onUpdateUser }) {
         />
         <Field 
           label="شماره تلفن همراه (شناسه حساب)" 
+          tip="شناسه ورود شماست؛ برای تغییر شماره با پشتیبانی تیکت بزنید."
           value={profile.mobile} 
           disabled={true}
           placeholder="09xxxxxxxxx"
         />
         <Field 
           label="ایمیل" 
+          tip="برای ورود با رمز عبور و دریافت اعلان‌ها استفاده می‌شود."
           type="email"
           value={profile.email} 
           disabled={!isEditing}
@@ -1131,7 +1138,7 @@ function ProfileSettings({ user, onUpdateUser }) {
         />
 
         <label>
-          سمت سازمانی
+          <FieldLabel tip="سمت شما در شرکت، برای نمایش در پنل و تنظیم سطح دسترسی.">سمت سازمانی</FieldLabel>
           <select 
             value={profile.job_title || ''} 
             disabled={!isEditing}

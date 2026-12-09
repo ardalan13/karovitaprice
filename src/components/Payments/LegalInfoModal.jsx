@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Building2, X, Check, AlertCircle, ShieldCheck, FileCheck } from 'lucide-react';
 import { api } from '../../services/api';
+import { FieldLabel } from '../Common/FieldTip';
 
 export function LegalInfoModal({ onClose, onSaved }) {
   const [loading, setLoading] = useState(true);
@@ -192,7 +193,7 @@ export function LegalInfoModal({ onClose, onSaved }) {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '12px' }}>
             <div>
               <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>
-                نام کامل شرکت / شخص حقوقی *
+                <FieldLabel tip="نام رسمی و کامل شرکت، دقیقاً مطابق آخرین روزنامه رسمی.">نام کامل شرکت / شخص حقوقی *</FieldLabel>
               </label>
               <input
                 type="text"
@@ -206,7 +207,7 @@ export function LegalInfoModal({ onClose, onSaved }) {
 
             <div>
               <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>
-                شناسه ملی شرکت (۱۱ رقم) / کد ملی (۱۰ رقم) *
+                <FieldLabel tip="برای شرکت‌ها شناسه ملی ۱۱ رقمی و برای شخص حقیقی کد ملی ۱۰ رقمی.">شناسه ملی شرکت (۱۱ رقم) / کد ملی (۱۰ رقم) *</FieldLabel>
               </label>
               <input
                 type="text"
@@ -221,7 +222,7 @@ export function LegalInfoModal({ onClose, onSaved }) {
 
             <div>
               <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>
-                شماره اقتصادی (کد اقتصادی ۱۱ رقمی)
+                <FieldLabel tip="اگر کد اقتصادی ۱۱ رقمی دارید وارد کنید؛ ورود آن اجباری نیست.">شماره اقتصادی (کد اقتصادی ۱۱ رقمی)</FieldLabel>
               </label>
               <input
                 type="text"
@@ -235,7 +236,7 @@ export function LegalInfoModal({ onClose, onSaved }) {
 
             <div>
               <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>
-                شماره ثبت شرکت
+                <FieldLabel tip="شماره ثبت شرکت طبق روزنامه رسمی.">شماره ثبت شرکت</FieldLabel>
               </label>
               <input
                 type="text"
@@ -248,7 +249,7 @@ export function LegalInfoModal({ onClose, onSaved }) {
 
             <div>
               <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>
-                کد پستی ۱۰ رقمی
+                <FieldLabel tip="۱۰ رقم بدون خط تیره و فاصله.">کد پستی ۱۰ رقمی</FieldLabel>
               </label>
               <input
                 type="text"
@@ -262,7 +263,7 @@ export function LegalInfoModal({ onClose, onSaved }) {
 
             <div>
               <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>
-                شماره تلفن ثابت شرکت
+                <FieldLabel tip="با کد شهر؛ مثال: ۰۲۱-۸۸۰۰۱۱۰۰.">شماره تلفن ثابت شرکت</FieldLabel>
               </label>
               <input
                 type="text"
@@ -275,7 +276,7 @@ export function LegalInfoModal({ onClose, onSaved }) {
 
             <div>
               <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>
-                استان
+                <FieldLabel tip="در فاکتور رسمی و قرارداد درج می‌شود.">استان</FieldLabel>
               </label>
               <input
                 type="text"
@@ -288,7 +289,7 @@ export function LegalInfoModal({ onClose, onSaved }) {
 
             <div>
               <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>
-                شهر
+                <FieldLabel tip="در فاکتور رسمی و قرارداد درج می‌شود.">شهر</FieldLabel>
               </label>
               <input
                 type="text"
@@ -302,7 +303,7 @@ export function LegalInfoModal({ onClose, onSaved }) {
 
           <div>
             <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>
-              نشانی دقیق اقامتگاه قانونی
+              <FieldLabel tip="نشانی قانونی شرکت طبق مدارک ثبت؛ روی فاکتور رسمی درج می‌شود.">نشانی دقیق اقامتگاه قانونی</FieldLabel>
             </label>
             <textarea
               rows={2}
