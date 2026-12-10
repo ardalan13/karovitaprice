@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Users, Search, RefreshCw, AlertCircle, ShoppingBag, Link as LinkIcon } from 'lucide-react';
+import { Users, Search, RefreshCw, AlertCircle, ShoppingBag, Eye, Link as LinkIcon } from 'lucide-react';
 import { api } from '../../services/api';
+import { ColleagueDetailsModal } from './ColleagueDetailsModal';
 
 const faNum = (n) => {
   try {
@@ -30,6 +31,7 @@ export function AdminPartnersManagement() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
+  const [detailsFor, setDetailsFor] = useState(null);
   const timerRef = useRef(null);
 
   const load = useCallback(async (q) => {
@@ -137,6 +139,7 @@ export function AdminPartnersManagement() {
                   <th style={{ padding: '8px' }}>معرفی‌شده</th>
                   <th style={{ padding: '8px' }}>خریدکرده</th>
                   <th style={{ padding: '8px' }}>تاریخ عضویت</th>
+                  <th style={{ padding: '8px' }}>جزئیات</th>
                 </tr>
               </thead>
               <tbody>
@@ -156,6 +159,16 @@ export function AdminPartnersManagement() {
                     <td style={{ padding: '8px' }}>{faNum(r.referred_users_count)}</td>
                     <td style={{ padding: '8px' }}>{faNum(r.purchased_referrals_count)}</td>
                     <td style={{ padding: '8px' }}>{formatDate(r.created_at)}</td>
+                    <td style={{ padding: '8px' }}>
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        style={{ padding: '5px 10px', fontSize: '12.5px' }}
+                        onClick={() => setDetailsFor(r)}
+                      >
+                        <Eye size={14} /> جزئیات
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -163,6 +176,14 @@ export function AdminPartnersManagement() {
           </div>
         )}
       </div>
+
+      {detailsFor && (
+        <ColleagueDetailsModal
+          colleagueId={detailsFor.id}
+          title={detailsFor.display_name || `کاربر #${detailsFor.id}`}
+          onClose={() => setDetailsFor(null)}
+        />
+      )}
     </div>
   );
 }

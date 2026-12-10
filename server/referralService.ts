@@ -93,7 +93,88 @@ export function getReferralLink(code?: string | null): string | null {
   return `${base}/?ref=${normalized}`;
 }
 
-/** کل اطلاعات معرف یک کاربر: کد، لینک، تعداد معرفی‌شده و وضعیت خرید آنها */
+// ============================================================================
+// جزئیات همکار برای پنل ادمین (دکمه «جزئیات» کنار هر ردیف)
+// ============================================================================
+
+export type ColleaguePurchase = {
+  order_id: number;
+  order_number: string;
+  amount: number;
+  status: string;
+  order_type: string | null;
+  description: string | null;
+  created_at: string;
+  /** عنوان اشتراکی که با این پرداخت فعال شده (همان «اکانت خریداری‌شده») */
+  account_title: string | null;
+  /** نام پکیج در صورتی که سفارش مستقیم به پکیج گره خورده باشد */
+  package_name: string | null;
+  expires_at: string | null;
+};
+
+export type ColleagueReferred = {
+  id: number;
+  display_name: string;
+  mobile_masked: string | null;
+  company_name: string | null;
+  created_at: string;
+  paid_orders_count: number;
+  purchased: boolean;
+  purchases: ColleaguePurchase[];
+};
+
+export type ColleagueDetails = {
+  colleague: {
+    id: number;
+    display_name: string;
+    display_mobile: string | null;
+    referral_code: string | null;
+    created_at: string;
+  };
+  referred_count: number;
+  purchased_count: number;
+  referred: ColleagueReferred[];
+};
+
+function displayNameOf(u: User): string {
+  return (
+    [u.first_name, u.last_name].filter(Boolean).join(' ').trim() ||
+    (u as any).name ||
+    `کاربر #${u.id}`
+  );
+}
+
+function companyNameOf(userId: number): string | null {
+  const company = (db.companies || []).find(c => Number(c.user_id) === Number(userId) && !c.deleted_at);
+  return company?.name || null;
+}
+
+/** خریدهای یک کاربر: سفارش‌های پرداخت‌شده به‌همراه اشتراک/پکیجی که فعال کرده‌اند */
+function purchasesOf(userId: number): ColleaguePurchase[] {
+  const orders = (db.orders || [])
+    .filter(o => Number(o.user_id) === Number(userId) && o.status === 'paid')
+    .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+
+  return orders.map(o => {
+    const sub = (db.subscriptions || []).find(s => Number(s.order_id) === Number(o.id));
+    const pkg = o.package_id ? db.getPackageById(Number(o.package_id)) : undefined;
+    return {
+      order_id: o.id,
+      order_number: o.order_number || `#${o.id}`,
+      amount: Number(o.final_amount ?? o.amount ?? 0),
+      status: o.status || 'paid',
+      order_type: o.order_type || null,
+      description: o.description || null,
+      created_at: o.created_at || '',
+      account_title: sub?.title || null,
+      package_name: pkg?.name || null,
+      expires_at: sub?.expires_at || null,
+    };
+  });
+}
+
+/** جزئیات کامل یک همکار: فهرست معرفی‌شده‌ها و خریدهای هرکدام */
+
 export function getReferralSummary(userId: number) {
   const user = db.getUserById(userId);
   const code = user ? ensureReferralCode(userId) : '';
@@ -105,6 +186,45 @@ export function getReferralSummary(userId: number) {
     referred_count: rows.length,
     purchased_count: rows.filter(r => r.purchased).length,
     referred_users: rows,
+  };
+}
+
+/** جزئیات کامل یک همکار برای پنل ادمین: لیست معرفی‌شده‌ها با وضعیت خرید و پلن */
+export function getColleagueDetails(referrerId: number) {
+  const summary = getReferralSummary(referrerId);
+  const user = db.getUserById(referrerId);
+  if (!user) return null;
+  
+  // برای هر معرفی‌شده، اطلاعات اشتراک/سفارش خریداری شده را هم بیابیم
+  const details = summary.referred_users.map(refUser => {
+    const orders = (db.orders || []).filter(o => o.user_id === refUser.id && o.status === 'paid');
+    const subscriptions = (db.subscriptions || []).filter(s => s.user_id === refUser.id && s.status === 'active');
+    const plans = [...new Set([
+      ...orders.map(o => o.plan_name || o.plan_id || 'نامشخص'),
+      ...subscriptions.map(s => s.plan_name || s.plan_id || 'نامشخص')
+    ])].filter(Boolean);
+    
+    return {
+      ...refUser,
+      plans,
+      order_count: orders.length,
+      subscription_count: subscriptions.length,
+    };
+  });
+  
+  return {
+    colleague: {
+      id: user.id,
+      display_name: [user.first_name, user.last_name].filter(Boolean).join(' ').trim() || `کاربر #${user.id}`,
+      display_mobile: user.mobile || null,
+      referral_code: summary.referral_code,
+      referral_link: summary.referral_link,
+    },
+    summary: {
+      referred_count: summary.referred_count,
+      purchased_count: summary.purchased_count,
+    },
+    referred_details: details,
   };
 }
 

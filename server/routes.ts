@@ -68,7 +68,7 @@ import {
   getReferralSummary,
   getReferredUsers,
   referralUserRow,
-  listColleagues,
+  listColleagues, getColleagueDetails,
 } from './referralService';
 
 const JWT_SECRET = process.env.APP_KEY || 'secret_key_owj_abri_123';
@@ -5499,10 +5499,23 @@ router.get('/partner/referrals', authMiddleware, (req: Request, res: Response) =
   return res.json({ count: rows.length, referrals: rows });
 });
 
-// 4. ادمین: لیست همکاران با کد معرف و تعداد معرفی‌شده‌ها
+// 4. ادمین: لیست همکاران با کد معرف و تعداد معرفی\u200cشده\u200cها
 router.get('/admin/partners', authMiddleware, adminMiddleware, (req: Request, res: Response) => {
   const colleagues = listColleagues(typeof req.query.q === 'string' ? req.query.q : '');
   return res.json({ count: colleagues.length, colleagues });
+});
+
+// 5. ادمین: جزئیات یک همکار (معرفی\u200cشده\u200cها، خریدها، پلن\u200cها)
+router.get('/admin/partners/:id/details', authMiddleware, adminMiddleware, (req: Request, res: Response) => {
+  const referrerId = Number(req.params.id);
+  if (!Number.isInteger(referrerId) || referrerId < 1) {
+    return res.status(400).json({ message: '\u0634\u0646\u0627\u0633\u0647 \u0647\u0645\u06a9\u0627\u0631 \u0646\u0627\u0645\u0639\u062a\u0628\u0631 \u0627\u0633\u062a.' });
+  }
+  const details = getColleagueDetails(referrerId);
+  if (!details) {
+    return res.status(404).json({ message: '\u0647\u0645\u06a9\u0627\u0631 \u06cc\u0627\u0641\u062a \u0646\u0634\u062f.' });
+  }
+  return res.json(details);
 });
 
 export default router;
