@@ -160,7 +160,7 @@ export type ColleagueRow = {
   created_at: string;
 };
 
-/** لیست همکاران برای پنل ادمین: نام، موبایل، کد معرف و تعداد معرفی‌شده‌ها */
+/** لیست همکاران برای پنل ادمین: فقط همکارانی که کاربر معرفی‌شده یا خرید دارند */
 export function listColleagues(query?: string): ColleagueRow[] {
   const q = String(query || '').trim().toLowerCase();
   const rows: ColleagueRow[] = (db.users || [])
@@ -181,6 +181,7 @@ export function listColleagues(query?: string): ColleagueRow[] {
         created_at: u.created_at,
       } as ColleagueRow;
     })
+    .filter(r => r.referred_users_count > 0 || r.purchased_referrals_count > 0)
     .filter(r => {
       if (!q) return true;
       return (

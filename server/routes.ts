@@ -613,14 +613,9 @@ router.post('/onboarding/user', authMiddleware, async (req: Request, res: Respon
     return res.status(422).json({ message: 'وارد کردن ایمیل معتبر الزامی است.' });
   }
 
-  const company = db.getCompanyByUserId(user.id);
-  const hasExistingPassword = Boolean(company?.erp_admin_password_enc);
-
+  // رمز عبور پنل ERP از فرم ورود اولیه حذف شده است؛ اگر کلاینتی مقدار بفرستد فقط اعتبارسنجی طول انجام می‌شود.
   if (password && password.length < 8) {
     return res.status(422).json({ message: 'رمز عبور پنل ERP باید حداقل ۸ کاراکتر باشد.' });
-  }
-  if (!password && !hasExistingPassword) {
-    return res.status(422).json({ message: 'ثبت رمز عبور پنل ERP الزامی است.' });
   }
 
   user.first_name = first_name;
@@ -647,12 +642,13 @@ router.post('/onboarding/company', authMiddleware, (req: Request, res: Response)
   const employee_count = parseInt(req.body.employee_count, 10) || 0;
   const job_title = String(req.body.job_title || '').trim();
 
-  if (name.length < 2 || !industry || employee_count < 1 || !job_title) {
-    return res.status(422).json({ message: 'تمام مشخصات شرکت را کامل وارد کنید.' });
+  // تنها «حوزه فعالیت (صنف تخصصی)» اجباری است؛ سایر فیلدها اختیاری‌اند.
+  if (!industry) {
+    return res.status(422).json({ message: 'انتخاب حوزه فعالیت (صنف تخصصی) الزامی است.' });
   }
 
   db.upsertCompany(user.id, name, industry, employee_count);
-  user.job_title = job_title;
+  if (job_title) user.job_title = job_title;
   user.onboarding_step = 3;
   user.onboarding_completed_at = new Date().toISOString();
   user.updated_at = new Date().toISOString();

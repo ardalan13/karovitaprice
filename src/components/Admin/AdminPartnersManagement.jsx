@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Users, Search, RefreshCw, AlertCircle, ShoppingBag, UserCheck, Link as LinkIcon } from 'lucide-react';
+import { Users, Search, RefreshCw, AlertCircle, ShoppingBag, Link as LinkIcon } from 'lucide-react';
 import { api } from '../../services/api';
 
 const faNum = (n) => {
@@ -60,14 +60,13 @@ export function AdminPartnersManagement() {
 
   const totalReferred = rows.reduce((sum, r) => sum + Number(r.referred_users_count || 0), 0);
   const totalPurchased = rows.reduce((sum, r) => sum + Number(r.purchased_referrals_count || 0), 0);
-  const withReferral = rows.filter((r) => Number(r.referred_users_count) > 0).length;
 
   return (
     <div className="page-head" style={{ display: 'block' }}>
       <div style={{ marginBottom: '16px' }}>
         <h1 style={{ marginBottom: '6px' }}>مدیریت همکاران</h1>
         <p style={{ margin: 0 }}>
-          فهرست همکاران و کد معرف اختصاصی هرکدام. در فاز فعلی فقط کد معرفی و ثبت کاربران معرفی‌شده فعال است.
+          کد معرف اختصاصی همکارانی که کاربر معرفی کرده یا کاربرشان خرید کرده است.
         </p>
       </div>
 
@@ -83,13 +82,6 @@ export function AdminPartnersManagement() {
           <div>
             <span>همکاران</span>
             <b>{faNum(count)}</b>
-          </div>
-        </div>
-        <div className="stat">
-          <UserCheck size={18} />
-          <div>
-            <span>همکاران با معرفی موفق</span>
-            <b>{faNum(withReferral)}</b>
           </div>
         </div>
         <div className="stat">
