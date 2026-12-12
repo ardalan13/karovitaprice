@@ -25,6 +25,12 @@ import {
   logFinancialEvent,
 } from './auditLogger';
 import { getVapidPublicKey, sendWebPush, broadcastWebPush, PushNotificationPayload } from './webPush';
+import {
+  notifyPaymentPending,
+  notifyPaymentResult,
+  notifyTrialStarted,
+  notifyTicketReply,
+} from './notificationService';
 import { errorLogger, logClientError, logServerError } from './errorLogger';
 import { performanceLogger } from './performanceLogger';
 import {
@@ -43,7 +49,9 @@ import {
   verifyZibalPayment,
   inquiryZibalTransaction,
   getZibalConfig,
-  processZibalPartnerCommission
+  isSandboxAllowed,
+  createSandboxPayment,
+  voidStaleInitiatedTransactions
 } from './zibalService';
 import {
   generateOfficialTaxInvoiceHtml,
@@ -55,23 +63,13 @@ import {
 import { getHealthStatus } from './healthCheck';
 import { cacheGet, invalidateCache } from './cacheMiddleware';
 import {
-  getPartnerSettings,
-  getPartnerByUserId,
-  getPartnerById,
-  ensurePartnerForUser,
-  updatePartner,
-  listPartners,
+  ensureReferralCode,
   registerReferral,
-  getPartnerReferredUsers,
-  getCommissionsByPartner,
-  updateCommissionStatus,
-  createPayout,
-  getPayoutsByPartner,
-  listPayouts,
-  getPartnerSummary,
-  getPendingPartners,
-  isPartnerActive,
-} from './partnerService';
+  getReferralSummary,
+  getReferredUsers,
+  referralUserRow,
+  listColleagues, getColleagueDetails,
+} from './referralService';
 
 const JWT_SECRET = process.env.APP_KEY || 'secret_key_owj_abri_123';
 const router = Router();
@@ -615,14 +613,9 @@ router.post('/onboarding/user', authMiddleware, async (req: Request, res: Respon
     return res.status(422).json({ message: 'وارد کردن ایمیل معتبر الزامی است.' });
   }
 
-  const company = db.getCompanyByUserId(user.id);
-  const hasExistingPassword = Boolean(company?.erp_admin_password_enc);
-
+  // رمز عبور پنل ERP از فرم ورود اولیه حذف شده است؛ اگر کلاینتی مقدار بفرستد فقط اعتبارسنجی طول انجام می‌شود.
   if (password && password.length < 8) {
     return res.status(422).json({ message: 'رمز عبور پنل ERP باید حداقل ۸ کاراکتر باشد.' });
-  }
-  if (!password && !hasExistingPassword) {
-    return res.status(422).json({ message: 'ثبت رمز عبور پنل ERP الزامی است.' });
   }
 
   user.first_name = first_name;
@@ -649,12 +642,13 @@ router.post('/onboarding/company', authMiddleware, (req: Request, res: Response)
   const employee_count = parseInt(req.body.employee_count, 10) || 0;
   const job_title = String(req.body.job_title || '').trim();
 
-  if (name.length < 2 || !industry || employee_count < 1 || !job_title) {
-    return res.status(422).json({ message: 'تمام مشخصات شرکت را کامل وارد کنید.' });
+  // تنها «حوزه فعالیت (صنف تخصصی)» اجباری است؛ سایر فیلدها اختیاری‌اند.
+  if (!industry) {
+    return res.status(422).json({ message: 'انتخاب حوزه فعالیت (صنف تخصصی) الزامی است.' });
   }
 
   db.upsertCompany(user.id, name, industry, employee_count);
-  user.job_title = job_title;
+  if (job_title) user.job_title = job_title;
   user.onboarding_step = 3;
   user.onboarding_completed_at = new Date().toISOString();
   user.updated_at = new Date().toISOString();
@@ -872,12 +866,16 @@ router.post('/trial', authMiddleware, (req: Request, res: Response) => {
   const baseLimit = db.configuratorSettings.base_user_limit || 1;
   const userCount = Number(req.body.user_count) || baseLimit;
 
+  let trialSub: any = null;
   if (selectedModuleIds.length > 0) {
-    db.createERPSubscription(user.id, null, selectedModuleIds, userCount, 'monthly', 'trial', 5);
+    trialSub = db.createERPSubscription(user.id, null, selectedModuleIds, userCount, 'monthly', 'trial', 5);
   } else {
     const trialPkg = db.packages.find(p => p.slug === 'trial' && p.is_active) || db.packages[0];
-    db.createSubscription(user.id, trialPkg?.id || 1, null, 'trial', 5, trialPkg?.usage_limit || null);
+    trialSub = db.createSubscription(user.id, trialPkg?.id || 1, null, 'trial', 5, trialPkg?.usage_limit || null);
   }
+
+  // اطلاع‌رسانی درون‌برنامه‌ای: شروع دوره آزمایشی رایگان
+  if (trialSub) notifyTrialStarted(trialSub);
 
   if (!user.onboarding_completed_at) {
     user.onboarding_completed_at = new Date().toISOString();
@@ -897,6 +895,14 @@ router.post('/orders', authMiddleware, orderCreationLimiter, async (req: Request
   const user = (req as any).user as User;
   if (user.onboarding_step < 3) {
     return res.status(422).json({ message: 'ابتدا اطلاعات کاربری و شرکت را تکمیل کنید.' });
+  }
+
+  // سندباکس: فقط شماره‌های مجاز اجازه خرید در محیط تست دارند (قبل از ساخت پیش‌فاکتور و ارسال پیامک)
+  if (getZibalConfig().sandbox && !isSandboxAllowed(user)) {
+    return res.status(403).json({
+      code: 'SANDBOX_RESTRICTED',
+      message: 'در حال حاضر محیط پرداخت در حالت سندباکس (تست) است و خرید فقط برای شماره‌های مجاز فعال است. لطفاً بعداً مجدداً تلاش کنید.',
+    });
   }
 
   // Enforce rule: User with an unpaid/pending invoice cannot create a new one until previous is paid or cancelled
@@ -1019,6 +1025,9 @@ router.post('/orders', authMiddleware, orderCreationLimiter, async (req: Request
     const clientOrigin = `${req.protocol}://${req.get('host') || 'localhost:3000'}`;
     sendInvoiceIssuedSms(order, user, clientOrigin).catch(err => console.warn('[Invoice SMS Error]', err));
 
+    // اطلاع‌رسانی درون‌برنامه‌ای: سفارش رایگان فعال شد
+    notifyPaymentResult(order, true);
+
     db.save();
     return res.status(201).json({
       order_id: order.id,
@@ -1031,12 +1040,38 @@ router.post('/orders', authMiddleware, orderCreationLimiter, async (req: Request
   const clientOrigin = `${req.protocol}://${req.get('host') || 'localhost:3000'}`;
   sendInvoiceIssuedSms(order, user, clientOrigin).catch(err => console.warn('[Invoice SMS Error]', err));
 
+  // اطلاع‌رسانی درون‌برنامه‌ای: پیش‌فاکتور در انتظار پرداخت
+  notifyPaymentPending(order);
+
   // Request payment URL from Zibal
   const zibalConfig = getZibalConfig();
-  const isLiveGateway = !zibalConfig.sandbox && Boolean(zibalConfig.merchant?.trim());
+
+  // --- سندباکس: خرید مستقیم (ماژول/تمدید/افزودن ماژول) باید به صفحه شبیه‌ساز برود ---
+  // (کنترل لیست سفید قبلاً در بالای مسیر انجام شده است)
+  if (zibalConfig.sandbox) {
+    const sim = createSandboxPayment(order, user.id);
+    return res.status(201).json({
+      order_id: order.id,
+      order_number: order.order_number,
+      payment_url: sim.payment_url,
+      trackId: sim.trackId,
+      is_sandbox: true,
+    });
+  }
+
+  if (!zibalConfig.merchant?.trim()) {
+    return res.status(400).json({
+      code: 'MERCHANT_NOT_CONFIGURED',
+      message: 'کد مرچنت زیبال در پنل مدیریت تنظیم نشده است. لطفاً از منوی «درگاه شاپرک»، کد مرچنت را ثبت و ذخیره نمایید.',
+    });
+  }
+
+  // باطل کردن تراکنش‌های initiated مانده از تلاش‌های قبلی (جلوگیری از پندینگ تکراری)
+  voidStaleInitiatedTransactions(order.id);
+
   const zibalRes = await initiateZibalPayment(order, user, clientOrigin);
 
-  if (isLiveGateway && !zibalRes.success) {
+  if (!zibalRes.success) {
     const trackId = 'failed-' + Date.now();
     db.createTransaction(order.id, user.id, trackId, finalAmount);
     const tx = db.transactions.find(t => t.authority === trackId);
@@ -1055,7 +1090,7 @@ router.post('/orders', authMiddleware, orderCreationLimiter, async (req: Request
     });
   }
 
-  const trackId = String(zibalRes.trackId || (isLiveGateway ? 'live-' : 'sandbox-') + Math.random().toString(36).substring(2, 14));
+  const trackId = String(zibalRes.trackId || 'live-' + Math.random().toString(36).substring(2, 14));
   
   db.createTransaction(order.id, user.id, trackId, finalAmount);
   const tx = db.transactions.find(t => t.authority === trackId);
@@ -1106,6 +1141,7 @@ const handleCallback = async (req: Request, res: Response) => {
   if (success !== '1' && success !== 'true') {
     tx.status = 'failed';
     tx.raw_response = { query: req.query, body: req.body, reason: 'user_cancelled_or_bank_error' };
+    if (order) notifyPaymentResult(order, false, 'لغو تراکنش توسط کاربر یا خطای بانکی');
     db.save();
     return res.redirect(`/dashboard?payment=failed&order=${order?.id || ''}&msg=${encodeURIComponent('تراکنش توسط کاربر لغو شد یا در شبکه بانکی ناموفق بود.')}`);
   }
@@ -1157,8 +1193,8 @@ const handleCallback = async (req: Request, res: Response) => {
 
       db.save();
 
-// Calculate & record affiliate/partner commission on successful Zibal payment
-      processZibalPartnerCommission(order, tx, req);
+      // اطلاع‌رسانی درون‌برنامه‌ای: پرداخت موفق
+      notifyPaymentResult(order, true);
 
       // Provision tenant Odoo instance after successful payment
       const paidTenantCompany = db.getCompanyByUserId(tx.user_id);
@@ -1221,6 +1257,92 @@ router.get('/payments/callback', handleCallback);
 router.post('/payments/callback', handleCallback);
 router.get('/payments/zibal/callback', handleCallback);
 router.post('/payments/zibal/callback', handleCallback);
+
+// -------------------------------------------------------------
+// Sandbox Payment Simulator Page (صفحه پرداخت تستی)
+// -------------------------------------------------------------
+router.get('/payment/simulate/:orderId', (req: Request, res: Response) => {
+  const zibalConfig = getZibalConfig();
+  const orderId = Number(req.params.orderId);
+  const trackId = String(req.query.trackId || req.query.authority || '');
+  const order = db.orders.find(o => o.id === orderId);
+  const orderNumber = order?.order_number || String(orderId);
+  const amount = Number(order?.amount || 0).toLocaleString('fa-IR');
+
+  const page = (title: string, inner: string) => `<!DOCTYPE html>
+<html dir="rtl" lang="fa">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>${title} | شبیه‌ساز پرداخت کارویتا</title>
+  <style>
+    *{box-sizing:border-box}
+    body{font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;background:#0f172a;color:#e2e8f0;margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
+    .card{background:#fff;color:#1e293b;max-width:460px;width:100%;border-radius:18px;padding:28px;box-shadow:0 20px 60px rgba(0,0,0,.35);text-align:center}
+    .tag{display:inline-block;background:#fef3c7;color:#b45309;border:1px solid #fcd34d;padding:4px 12px;border-radius:20px;font-size:12px;font-weight:700;margin-bottom:16px}
+    h1{font-size:19px;margin:0 0 6px}
+    .sub{color:#64748b;font-size:13px;margin:0 0 20px}
+    .row{display:flex;justify-content:space-between;padding:10px 0;border-top:1px dashed #e2e8f0;font-size:13px}
+    .row b{font-weight:700}
+    .amt{font-size:17px;color:#0870d1;font-weight:800}
+    .acts{display:flex;gap:12px;margin-top:22px}
+    .btn{flex:1;padding:14px;border:none;border-radius:11px;font-size:14px;font-weight:800;cursor:pointer;text-decoration:none;display:inline-block;text-align:center}
+    .ok{background:#16a34a;color:#fff}
+    .fail{background:#dc2626;color:#fff}
+    .hint{margin-top:18px;font-size:11.5px;color:#94a3b8;line-height:1.8}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="tag">🧪 محیط شبیه‌ساز (سندباکس) — بدون تراکنش واقعی بانکی</div>
+    ${inner}
+  </div>
+</body>
+</html>`;
+
+  // فقط وقتی سندباکس فعال است اجازه دسترسی بده
+  if (!zibalConfig.sandbox) {
+    return res.status(403).send(page('سندباکس غیرفعال است', `
+      <h1>شبیه‌ساز پرداخت غیرفعال است</h1>
+      <p class="sub">حالت سندباکس در حال حاضر خاموش است. برای فعال‌سازی، در پنل مدیریت → «درگاه شاپرک» گزینه سندباکس را روشن کنید.</p>
+      <a class="btn ok" href="/dashboard" style="display:block">بازگشت به داشبورد</a>
+    `));
+  }
+
+  if (!order) {
+    return res.status(404).send(page('سفارش یافت نشد', `
+      <h1>سفارش یافت نشد</h1>
+      <p class="sub">سفارش مورد نظر در سامانه کارویتا ثبت نشده است.</p>
+      <a class="btn ok" href="/dashboard" style="display:block">بازگشت به داشبورد</a>
+    `));
+  }
+
+  if (!trackId) {
+    return res.status(400).send(page('شناسه تراکنش نامعتبر', `
+      <h1>شناسه تراکنش نامعتبر است</h1>
+      <p class="sub">لینک شبیه‌ساز فاقد شناسه تراکنش (trackId) معتبر است. لطفاً از پنل، مجدداً درخواست پرداخت را آغاز کنید.</p>
+      <a class="btn ok" href="/dashboard" style="display:block">بازگشت به داشبورد</a>
+    `));
+  }
+
+  const successUrl = `/api/payments/zibal/callback?trackId=${encodeURIComponent(trackId)}&success=1&orderId=${order.id}`;
+  const failUrl = `/api/payments/zibal/callback?trackId=${encodeURIComponent(trackId)}&success=0&orderId=${order.id}`;
+
+  return res.send(page('پرداخت تستی', `
+    <h1>پرداخت آزمایشی فاکتور</h1>
+    <p class="sub">این یک تراکنش شبیه‌سازی‌شده است؛ نتیجه آن دقیقاً مثل پرداخت واقعی در سامانه ثبت می‌شود.</p>
+    <div>
+      <div class="row"><span>شماره فاکتور:</span><b>${orderNumber}</b></div>
+      <div class="row"><span>شناسه تراکنش:</span><b style="font-family:monospace;font-size:12px">${trackId}</b></div>
+      <div class="row"><span>مبلغ قابل پرداخت:</span><b class="amt">${amount} تومان</b></div>
+    </div>
+    <div class="acts">
+      <a class="btn ok" href="${successUrl}">✓ شبیه‌سازی پرداخت موفق</a>
+      <a class="btn fail" href="${failUrl}">✕ شبیه‌سازی پرداخت ناموفق</a>
+    </div>
+    <div class="hint">پس از انتخاب، تراکنش تایید/رد شده و به داشبورد بازگردانده می‌شوید.</div>
+  `));
+});
 
 router.get('/dashboard', authMiddleware, (req: Request, res: Response) => {
   const user = (req as any).user as User;
@@ -1305,9 +1427,6 @@ router.get('/dashboard', authMiddleware, (req: Request, res: Response) => {
       };
     });
 
-  const partnerRecord = getPartnerByUserId(user.id);
-  const isApprovedPartner = isPartnerActive(partnerRecord);
-
   return res.json({
     user: {
       id: user.id,
@@ -1322,10 +1441,6 @@ router.get('/dashboard', authMiddleware, (req: Request, res: Response) => {
       company_name: company?.name || null,
       industry: company?.industry || null,
       employee_count: company?.employee_count || null,
-      is_partner: isApprovedPartner,
-      partner_status: partnerRecord?.status || null,
-      partner_tag: isApprovedPartner ? 'نماینده رسمی' : null,
-      partner_referral_code: isApprovedPartner ? partnerRecord?.referral_code || null : null,
     },
     subscriptions: userSubs,
     transactions: userTxs,
@@ -1516,15 +1631,17 @@ const cancelOrderHandler = (req: Request, res: Response) => {
 router.post('/orders/:id/cancel', authMiddleware, cancelOrderHandler);
 router.delete('/orders/:id', authMiddleware, cancelOrderHandler);
 
-router.get('/payments/gateway-info', authMiddleware, async (_req: Request, res: Response) => {
+router.get('/payments/gateway-info', authMiddleware, async (req: Request, res: Response) => {
   const zibalConfig = getZibalConfig();
   const isSandbox = Boolean(zibalConfig.sandbox);
+  const currentUser = (req as any).user as User;
   return res.json({
     data: {
       gateway: 'zibal',
       name: 'درگاه پرداخت شاپرک زیبال',
       sandbox: isSandbox,
       is_live: !isSandbox,
+      sandbox_allowed: isSandbox ? isSandboxAllowed(currentUser) : false,
       merchant_configured: Boolean(zibalConfig.merchant?.trim()),
     }
   });
@@ -1549,9 +1666,20 @@ router.post('/orders/:id/pay', authMiddleware, async (req: Request, res: Respons
     return res.status(400).json({ message: 'درگاه پرداخت شاپرک زیبال در حال حاضر غیرفعال است.' });
   }
 
+  // سندباکس: فقط شماره‌های مجاز می‌توانند از محیط تست استفاده کنند
+  if (zibalConfig.sandbox && !isSandboxAllowed(user)) {
+    return res.status(403).json({
+      code: 'SANDBOX_RESTRICTED',
+      message: 'در حال حاضر محیط پرداخت در حالت سندباکس (تست) است و خرید فقط برای شماره‌های مجاز فعال است.',
+    });
+  }
+
   // Admin Direct Settlement (Only when mode === 'direct' and user is admin)
   if (mode === 'direct' && user.role === 'admin') {
     order.status = 'paid';
+
+    // اطلاع‌رسانی درون‌برنامه‌ای: تسویه دستی مدیر
+    notifyPaymentResult(order, true);
     const refId = 'DIR-' + Date.now().toString().slice(-6) + Math.floor(100000 + Math.random() * 900000);
     
     let tx = db.transactions.find(t => t.order_id === order.id);
@@ -1640,12 +1768,39 @@ router.post('/orders/:id/pay', authMiddleware, async (req: Request, res: Respons
     });
   }
 
+  // Sandbox / Simulation Mode (شبیه‌ساز پرداخت تستی)
+  // فعال می‌شود وقتی ادمین در پنل «درگاه شاپرک» گزینه سندباکس را روشن کرده باشد
+  // یا وقتی فرانت‌اند صراحتاً mode="sandbox" بفرستد.
+  const isSandboxMode =
+    (mode === 'sandbox') ||
+    (Boolean(zibalConfig.sandbox) && mode !== 'live');
+
+  if (isSandboxMode) {
+    const sim = createSandboxPayment(order, order.user_id);
+
+    return res.json({
+      message: 'حالت شبیه‌ساز (سندباکس) فعال است؛ به صفحه پرداخت تستی هدایت می‌شوید.',
+      data: {
+        order_id: order.id,
+        order_number: order.order_number,
+        amount: order.amount,
+        payment_url: sim.payment_url,
+        trackId: sim.trackId,
+        is_redirect: true,
+        is_sandbox: true,
+      }
+    });
+  }
+
   // Live Gateway Payment Initiation
   if (!zibalConfig.merchant?.trim()) {
     return res.status(400).json({
       message: 'کد مرچنت زیبال در پنل مدیریت تنظیم نشده است. لطفاً از منوی «درگاه شاپرک»، کد مرچنت را ثبت و ذخیره نمایید.'
     });
   }
+
+  // باطل کردن تراکنش‌های initiated مانده از تلاش‌های قبلی (جلوگیری از پندینگ تکراری)
+  voidStaleInitiatedTransactions(order.id);
 
   try {
     const clientOrigin = `${req.protocol}://${req.get('host') || 'localhost:3000'}`;
@@ -4371,6 +4526,11 @@ router.post('/tickets/:id/messages', authMiddleware, ticketMessageLimiter, (req:
 
     // If support/admin responded to user's ticket, send SMS & Push notification to user
     if (senderType === 'support') {
+      // اطلاع‌رسانی درون‌برنامه‌ای: پاسخ جدید پشتیبانی
+      notifyTicketReply(
+        { id: ticket.id, user_id: ticket.user_id, subject: (ticket as any).subject || '' },
+        senderName
+      );
       const ticketUser = db.getUserById(ticket.user_id);
       if (ticketUser && ticketUser.mobile) {
         sendTicketReplySms(ticketUser.mobile, ticket.ticket_number, ticket.subject, message).catch((err: any) => {
@@ -4674,6 +4834,60 @@ router.post('/admin/pwa/toggle', authMiddleware, adminMiddleware, (req: Request,
   });
 });
 
+// ---------------------------------------------------------------
+// مرکز اعلان‌های درون‌برنامه‌ای (پنل کاربری)
+// ---------------------------------------------------------------
+router.get('/notifications', authMiddleware, (req: Request, res: Response) => {
+  const user = (req as any).user as User;
+  const limit = Math.min(Math.max(Number(req.query.limit) || 20, 1), 100);
+  const offset = Math.max(Number(req.query.offset) || 0, 0);
+  const unreadOnly = String(req.query.unread || '') === '1' || String(req.query.unread) === 'true';
+  const unreadFirst = String(req.query.unread_first || '') === '1';
+  const type = typeof req.query.type === 'string' && req.query.type.trim() ? req.query.type.trim() : undefined;
+
+  const { items, total, unread } = db.getNotifications({
+    user_id: user.id,
+    unread_only: unreadOnly,
+    unread_first: unreadFirst,
+    type,
+    limit,
+    offset,
+  });
+
+  res.json({
+    items,
+    total,
+    unread_count: unread,
+    limit,
+    offset,
+    has_more: offset + items.length < total,
+  });
+});
+
+router.get('/notifications/badge', authMiddleware, (req: Request, res: Response) => {
+  const user = (req as any).user as User;
+  res.json({ unread_count: db.countUnreadNotifications(user.id) });
+});
+
+router.post('/notifications/read-all', authMiddleware, (req: Request, res: Response) => {
+  const user = (req as any).user as User;
+  const updated = db.markAllNotificationsRead(user.id);
+  res.json({ ok: true, marked: updated, unread_count: 0 });
+});
+
+router.post('/notifications/:id/read', authMiddleware, (req: Request, res: Response) => {
+  const user = (req as any).user as User;
+  const id = Number(req.params.id);
+  if (!Number.isFinite(id)) {
+    return res.status(400).json({ message: 'شناسه اعلان نامعتبر است.' });
+  }
+  const item = db.markNotificationRead(id, user.id);
+  if (!item) {
+    return res.status(404).json({ message: 'اعلان یافت نشد.' });
+  }
+  res.json({ ok: true, item, unread_count: db.countUnreadNotifications(user.id) });
+});
+
 // 1. Get VAPID Public Key for client subscription
 router.get('/push/public-key', (_req: Request, res: Response) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
@@ -4962,6 +5176,13 @@ router.put('/admin/gateways/settings', authMiddleware, adminMiddleware, (req: Re
       ...db.gatewaySettings.zibal,
       merchant: typeof zibal.merchant === 'string' ? zibal.merchant.trim() : (db.gatewaySettings.zibal?.merchant || ''),
       sandbox: Boolean(zibal.sandbox),
+      sandbox_whitelist: Array.isArray(zibal.sandbox_whitelist)
+        ? Array.from(new Set(
+            zibal.sandbox_whitelist
+              .map((m: any) => normalizeMobile(String(m ?? '')))
+              .filter((m: string | null): m is string => Boolean(m))
+          ))
+        : (db.gatewaySettings.zibal?.sandbox_whitelist || []),
       enabled: zibal.enabled !== false,
       callback_url: zibal.callback_url || db.gatewaySettings.zibal?.callback_url || '/api/payments/zibal/callback',
       description_prefix: zibal.description_prefix || db.gatewaySettings.zibal?.description_prefix || 'سامانه ابری کارویتا - سفارش #',
@@ -5238,83 +5459,20 @@ router.get('/admin/gateways/health', authMiddleware, adminMiddleware, async (_re
 });
 
 // ============================================================================
-// AFFILIATE / PARTNERS MODULE (ماژول نمایندگی و همکاری در فروش)
+// REFERRAL MODULE (کد معرف برای همه کاربران)
+// فاز اول: بدون پورسانت، بدون قرارداد، بدون تاییدیه نمایندگی
 // ============================================================================
 
-// 1. Partner (User): Get my partner profile & summary
+// 1. کاربر: کد و لینک معرف خودم + کاربران معرفی‌شده با وضعیت خرید
 router.get('/partner/me', authMiddleware, (req: Request, res: Response) => {
   const user = (req as any).user as User;
-  const settings = getPartnerSettings();
-  const partner = getPartnerByUserId(user.id);
-
-  if (!partner) {
-    return res.json({
-      registered: false,
-      is_approved_partner: false,
-      partner_tag: null,
-      settings,
-      referred_by: user.referredBy ?? null,
-      partner: null,
-      summary: null,
-    });
-  }
-
-  const summary = getPartnerSummary(partner.id);
-  const approved = isPartnerActive(partner);
   return res.json({
-    registered: true,
-    is_approved_partner: approved,
-    partner_tag: approved ? 'نماینده رسمی' : null,
-    settings,
+    ...getReferralSummary(user.id),
     referred_by: user.referredBy ?? null,
-    partner,
-    summary,
   });
 });
 
-// 2. Partner (User): Activate / register as partner (generates unique referral code)
-router.post('/partner/register', authMiddleware, (req: Request, res: Response) => {
-  const user = (req as any).user as User;
-  const settings = getPartnerSettings();
-  if (!settings.enabled) {
-    return res.status(403).json({ message: 'سیستم نمایندگی در حال حاضر غیرفعال است.' });
-  }
-
-  const result = ensurePartnerForUser(user.id);
-  if (!result.success || !result.data) {
-    return res.status(400).json({ message: result.message });
-  }
-
-  return res.status(200).json({
-    message: result.message,
-    partner: result.data,
-    summary: getPartnerSummary(result.data.id),
-  });
-});
-
-// 3. Partner (User): Update own bank / payout info
-router.put('/partner/bank-info', authMiddleware, (req: Request, res: Response) => {
-  const user = (req as any).user as User;
-  const partner = getPartnerByUserId(user.id);
-  if (!partner) {
-    return res.status(404).json({ message: 'حساب نمایندگی برای شما ثبت نشده است.' });
-  }
-
-  const { bank_card_number, iban, account_holder } = req.body || {};
-  const result = updatePartner(partner.id, {
-    bank_card_number: bank_card_number !== undefined ? String(bank_card_number).trim() : undefined,
-    iban: iban !== undefined ? String(iban).trim() : undefined,
-    account_holder: account_holder !== undefined ? String(account_holder).trim() : undefined,
-  });
-
-  if (!result.success) {
-    return res.status(400).json({ message: result.message });
-  }
-
-  return res.json({ message: result.message, partner: result.data });
-});
-
-// 4. User: Apply a referral code (register as referred user)
+// 2. کاربر: ثبت کد معرف یکی‌یک‌بار
 router.post('/partner/apply-referral', authMiddleware, (req: Request, res: Response) => {
   const user = (req as any).user as User;
   const referralCode = String(req.body?.referral_code || req.body?.code || '').trim();
@@ -5334,346 +5492,30 @@ router.post('/partner/apply-referral', authMiddleware, (req: Request, res: Respo
   });
 });
 
-// 5. Partner (User): List referred users
+// 3. کاربر: لیست کاربران معرفی‌شده (با تعداد سفارش پرداخت‌شده)
 router.get('/partner/referrals', authMiddleware, (req: Request, res: Response) => {
   const user = (req as any).user as User;
-  const partner = getPartnerByUserId(user.id);
-  if (!partner) {
-    return res.status(404).json({ message: 'حساب نمایندگی برای شما ثبت نشده است.' });
-  }
-
-  const referredUsers = getPartnerReferredUsers(user.id).map(u => {
-    const paidOrdersCount = db.orders.filter(o => o.user_id === u.id && o.status === 'paid').length;
-    const maskedMobile = u.mobile
-      ? `${u.mobile.slice(0, 4)}***${u.mobile.slice(-4)}`
-      : null;
-    return {
-      id: u.id,
-      first_name: u.first_name,
-      last_name: u.last_name,
-      mobile_masked: maskedMobile,
-      paid_orders_count: paidOrdersCount,
-      created_at: u.created_at,
-    };
-  });
-
-  return res.json({
-    count: referredUsers.length,
-    referrals: referredUsers,
-  });
+  const rows = getReferredUsers(user.id).map(referralUserRow);
+  return res.json({ count: rows.length, referrals: rows });
 });
 
-// 6. Partner (User): List my commissions
-router.get('/partner/commissions', authMiddleware, (req: Request, res: Response) => {
-  const user = (req as any).user as User;
-  const partner = getPartnerByUserId(user.id);
-  if (!partner) {
-    return res.status(404).json({ message: 'حساب نمایندگی برای شما ثبت نشده است.' });
-  }
-
-  const statusFilter = typeof req.query.status === 'string' ? req.query.status : '';
-  let commissions = getCommissionsByPartner(partner.id);
-  if (statusFilter) {
-    commissions = commissions.filter(c => c.status === statusFilter);
-  }
-
-  return res.json({
-    count: commissions.length,
-    commissions,
-  });
-});
-
-// 7. Partner (User): List my payouts
-router.get('/partner/payouts', authMiddleware, (req: Request, res: Response) => {
-  const user = (req as any).user as User;
-  const partner = getPartnerByUserId(user.id);
-  if (!partner) {
-    return res.status(404).json({ message: 'حساب نمایندگی برای شما ثبت نشده است.' });
-  }
-
-  const payouts = getPayoutsByPartner(partner.id);
-  return res.json({
-    count: payouts.length,
-    payouts,
-  });
-});
-
-// 8. Admin: Get global partner settings
-router.get('/admin/partners/settings', authMiddleware, adminMiddleware, (_req: Request, res: Response) => {
-  return res.json({
-    settings: getPartnerSettings(),
-  });
-});
-
-// 9. Admin: Update global partner settings
-router.put('/admin/partners/settings', authMiddleware, adminMiddleware, (req: Request, res: Response) => {
-  const body = req.body || {};
-  const current = getPartnerSettings();
-
-  const nextRate = body.default_commission_rate !== undefined
-    ? Math.min(Math.max(Number(body.default_commission_rate) || 0, 0), 100)
-    : current.default_commission_rate;
-  const nextMinPayout = body.min_payout_amount !== undefined
-    ? Math.max(0, Math.round(Number(body.min_payout_amount) || 0))
-    : current.min_payout_amount;
-
-  db.partnerSettings = {
-    enabled: body.enabled !== undefined ? Boolean(body.enabled) : current.enabled,
-    default_commission_rate: nextRate,
-    min_payout_amount: nextMinPayout,
-    commission_on_renewals: body.commission_on_renewals !== undefined
-      ? Boolean(body.commission_on_renewals)
-      : current.commission_on_renewals,
-    auto_approve_commissions: body.auto_approve_commissions !== undefined
-      ? Boolean(body.auto_approve_commissions)
-      : current.auto_approve_commissions,
-  };
-  db.saveToFile();
-
-  try {
-    logConfigChange(req, {
-      actionDescription: 'به‌روزرسانی تنظیمات سراسری ماژول نمایندگی',
-      resourceType: 'PARTNER_SETTINGS',
-      details: db.partnerSettings,
-    });
-  } catch {
-    // ignore audit log errors
-  }
-
-  return res.json({
-    message: 'تنظیمات نمایندگی با موفقیت ذخیره شد.',
-    settings: db.partnerSettings,
-  });
-});
-
-// 10. Admin: Pending partner applications count & list (for sidebar badge & alert)
-router.get('/admin/partners/pending-count', authMiddleware, adminMiddleware, (_req: Request, res: Response) => {
-  const pending = getPendingPartners();
-  return res.json({
-    count: pending.length,
-    pending,
-  });
-});
-
-// 11. Admin: List all payouts
-router.get('/admin/partners/payouts', authMiddleware, adminMiddleware, (_req: Request, res: Response) => {
-  const payouts = listPayouts().map(p => {
-    const partner = getPartnerById(p.partner_id);
-    const partnerUser = db.getUserById(p.partner_user_id);
-    return {
-      ...p,
-      referral_code: partner?.referral_code || null,
-      partner_name: partnerUser
-        ? [partnerUser.first_name, partnerUser.last_name].filter(Boolean).join(' ') || partnerUser.mobile
-        : null,
-      partner_mobile: partnerUser?.mobile || null,
-    };
-  });
-
-  return res.json({
-    count: payouts.length,
-    payouts,
-  });
-});
-
-// 11. Admin: Update a specific commission status
-router.patch('/admin/partners/commissions/:commissionId', authMiddleware, adminMiddleware, (req: Request, res: Response) => {
-  const commissionId = Number(req.params.commissionId);
-  const status = req.body?.status;
-  if (!commissionId || !status) {
-    return res.status(400).json({ message: 'شناسه پورسانت و وضعیت جدید الزامی است.' });
-  }
-
-  const result = updateCommissionStatus(commissionId, status);
-  if (!result.success) {
-    return res.status(400).json({ message: result.message });
-  }
-
-  return res.json({ message: result.message, commission: result.data });
-});
-
-// 12. Admin: List all partners with summaries
+// 4. ادمین: لیست همکاران با کد معرف و تعداد معرفی\u200cشده\u200cها
 router.get('/admin/partners', authMiddleware, adminMiddleware, (req: Request, res: Response) => {
-  const statusFilter = typeof req.query.status === 'string' ? req.query.status as any : undefined;
-  const partners = listPartners(statusFilter ? { status: statusFilter } : undefined);
-  const summaries = partners
-    .map(p => getPartnerSummary(p.id))
-    .filter(Boolean);
-
-  // پنل ادمین هر ردیف را به‌صورت تخت (flat) می‌خواند:
-  // p.id / p.status / p.referral_code / p.custom_commission_rate و p.summary.available_for_payout
-  // بنابراین PartnerSummary هم تخت می‌شود و هم نسخه تودرتوی آن حفظ می‌شود.
-  const flatPartners = summaries.filter(Boolean).map(s => {
-    const summary = s as NonNullable<typeof s>;
-    const partnerRow = summary.partner;
-    const u = summary.user as any;
-    const fullName = u ? [u.first_name, u.last_name].filter(Boolean).join(' ').trim() : '';
-    return {
-      ...partnerRow,
-      user: u,
-      // نام/موبایل قابل نمایش: از کاربر زنده؛ در غیر این صورت از اسنپ‌شات «نماینده سابق»
-      display_name: fullName || partnerRow.former_name || `کاربر #${partnerRow.user_id}`,
-      display_mobile: (u?.mobile) || partnerRow.former_mobile || null,
-      summary: {
-        referred_users_count: summary.referred_users_count,
-        commissions_count: summary.commissions_count,
-        total_commission: summary.total_commission,
-        pending_commission: summary.pending_commission,
-        approved_commission: summary.approved_commission,
-        paid_commission: summary.paid_commission,
-        total_paid_out: summary.total_paid_out,
-        available_for_payout: summary.available_for_payout,
-      },
-      partner: summary.partner,
-    };
-  });
-
-  return res.json({
-    count: flatPartners.length,
-    settings: getPartnerSettings(),
-    partners: flatPartners,
-  });
+  const colleagues = listColleagues(typeof req.query.q === 'string' ? req.query.q : '');
+  return res.json({ count: colleagues.length, colleagues });
 });
 
-// 13. Admin: Manually register/activate a user as partner
-router.post('/admin/partners', authMiddleware, adminMiddleware, (req: Request, res: Response) => {
-  const userId = Number(req.body?.user_id);
-  if (!userId) {
-    return res.status(400).json({ message: 'شناسه کاربر (user_id) الزامی است.' });
+// 5. ادمین: جزئیات یک همکار (معرفی\u200cشده\u200cها، خریدها، پلن\u200cها)
+router.get('/admin/partners/:id/details', authMiddleware, adminMiddleware, (req: Request, res: Response) => {
+  const referrerId = Number(req.params.id);
+  if (!Number.isInteger(referrerId) || referrerId < 1) {
+    return res.status(400).json({ message: '\u0634\u0646\u0627\u0633\u0647 \u0647\u0645\u06a9\u0627\u0631 \u0646\u0627\u0645\u0639\u062a\u0628\u0631 \u0627\u0633\u062a.' });
   }
-
-  const customRate = req.body?.custom_commission_rate !== undefined
-    ? (req.body.custom_commission_rate === null ? null : Number(req.body.custom_commission_rate))
-    : undefined;
-
-  const result = ensurePartnerForUser(userId, {
-    custom_commission_rate: customRate,
-    initialStatus: 'active',
-    adminUserId: (req as any).user?.id ?? null,
-  });
-  if (!result.success || !result.data) {
-    return res.status(400).json({ message: result.message });
+  const details = getColleagueDetails(referrerId);
+  if (!details) {
+    return res.status(404).json({ message: '\u0647\u0645\u06a9\u0627\u0631 \u06cc\u0627\u0641\u062a \u0646\u0634\u062f.' });
   }
-
-  return res.status(201).json({
-    message: result.message,
-    partner: result.data,
-    summary: getPartnerSummary(result.data.id),
-  });
-});
-
-// 14. Admin: Get single partner details (summary, referrals, commissions, payouts)
-router.get('/admin/partners/:id', authMiddleware, adminMiddleware, (req: Request, res: Response) => {
-  const partnerId = Number(req.params.id);
-  const summary = getPartnerSummary(partnerId);
-  if (!summary) {
-    return res.status(404).json({ message: 'نماینده یافت نشد.' });
-  }
-
-  const referrals = getPartnerReferredUsers(summary.partner.user_id).map(u => {
-    // پنل ادمین شماره را از mobile_masked می‌خواند؛ آن را هم می‌فرستیم تا خط تیره نمایش داده نشود
-    const maskedMobile = u.mobile ? `${u.mobile.slice(0, 4)}***${u.mobile.slice(-4)}` : null;
-    const paidOrdersCount = (db.orders || []).filter(o => o.user_id === u.id && o.status === 'paid').length;
-    return {
-      id: u.id,
-      first_name: u.first_name,
-      last_name: u.last_name,
-      mobile: u.mobile,
-      mobile_masked: maskedMobile,
-      paid_orders_count: paidOrdersCount,
-      created_at: u.created_at,
-    };
-  });
-
-  return res.json({
-    ...summary,
-    // نسخه تخت اعداد خلاصه، مطابق انتظار پنل ادمین (detailData.summary.available_for_payout)
-    summary: {
-      referred_users_count: summary.referred_users_count,
-      commissions_count: summary.commissions_count,
-      total_commission: summary.total_commission,
-      pending_commission: summary.pending_commission,
-      approved_commission: summary.approved_commission,
-      paid_commission: summary.paid_commission,
-      total_paid_out: summary.total_paid_out,
-      available_for_payout: summary.available_for_payout,
-    },
-    referrals,
-    commissions: getCommissionsByPartner(partnerId),
-    payouts: getPayoutsByPartner(partnerId),
-  });
-});
-
-// 15. Admin: Update partner status, custom commission rate, bank info, notes
-const handleAdminUpdatePartner = (req: Request, res: Response) => {
-  const partnerId = Number(req.params.id);
-  const body = req.body || {};
-
-  const result = updatePartner(partnerId, {
-    status: body.status,
-    custom_commission_rate: body.custom_commission_rate !== undefined
-      ? (body.custom_commission_rate === null || body.custom_commission_rate === ''
-        ? null
-        : Number(body.custom_commission_rate))
-      : undefined,
-    bank_card_number: body.bank_card_number,
-    iban: body.iban,
-    account_holder: body.account_holder,
-    notes: body.notes,
-    rejection_reason: body.rejection_reason,
-    reviewed_by: (req as any).user?.id ?? null,
-  });
-
-  if (!result.success) {
-    return res.status(400).json({ message: result.message });
-  }
-
-  try {
-    logConfigChange(req, {
-      actionDescription: `به‌روزرسانی اطلاعات/درصد نماینده #${partnerId}`,
-      resourceType: 'PARTNER',
-      resourceId: partnerId,
-      details: body,
-    });
-  } catch {
-    // ignore audit log errors
-  }
-
-  return res.json({
-    message: result.message,
-    partner: result.data,
-    summary: getPartnerSummary(partnerId),
-  });
-};
-router.patch('/admin/partners/:id', authMiddleware, adminMiddleware, handleAdminUpdatePartner);
-router.put('/admin/partners/:id', authMiddleware, adminMiddleware, handleAdminUpdatePartner);
-
-// 16. Admin: Create / record payout for a partner
-router.post('/admin/partners/:id/payouts', authMiddleware, adminMiddleware, (req: Request, res: Response) => {
-  const partnerId = Number(req.params.id);
-  const adminUser = (req as any).user as User;
-  const body = req.body || {};
-
-  const result = createPayout(partnerId, {
-    amount: body.amount !== undefined ? Number(body.amount) : undefined,
-    commission_ids: Array.isArray(body.commission_ids) ? body.commission_ids.map(Number) : undefined,
-    tracking_code: body.tracking_code ?? null,
-    payment_method: body.payment_method ?? null,
-    notes: body.notes ?? null,
-    status: body.status || 'paid',
-    created_by: adminUser?.id ?? null,
-    req,
-  });
-
-  if (!result.success) {
-    return res.status(400).json({ message: result.message });
-  }
-
-  return res.status(201).json({
-    message: result.message,
-    payout: result.data,
-    summary: getPartnerSummary(partnerId),
-  });
+  return res.json(details);
 });
 
 export default router;

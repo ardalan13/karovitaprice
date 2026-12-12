@@ -227,6 +227,7 @@ export function GatewayAndSmsAdminView() {
     merchant: '',
     sandbox: false,
     enabled: true,
+    sandbox_whitelist_text: '',
   });
 
   const [smsForm, setSmsForm] = useState({
@@ -388,6 +389,10 @@ export function GatewayAndSmsAdminView() {
             merchant: settingsRes.data.zibal.merchant || '',
             sandbox: Boolean(settingsRes.data.zibal.sandbox),
             enabled: settingsRes.data.zibal.enabled !== false,
+            sandbox_whitelist_text: (Array.isArray(settingsRes.data.zibal.sandbox_whitelist)
+              ? settingsRes.data.zibal.sandbox_whitelist
+              : []
+            ).join('\n'),
           });
         }
         if (settingsRes.data.sms) {
@@ -450,7 +455,15 @@ export function GatewayAndSmsAdminView() {
       const res = await api('/admin/gateways/settings', {
         method: 'PUT',
         body: JSON.stringify({
-          zibal: zibalForm,
+          zibal: {
+            merchant: zibalForm.merchant,
+            sandbox: Boolean(zibalForm.sandbox),
+            enabled: zibalForm.enabled !== false,
+            sandbox_whitelist: zibalForm.sandbox_whitelist_text
+              .split(/[\n,;]+/)
+              .map(v => String(v).trim())
+              .filter(Boolean),
+          },
           sms: {
             ...smsForm,
             templates: cleanedTemplates,
@@ -1058,6 +1071,33 @@ export function GatewayAndSmsAdminView() {
                 </small>
               </div>
             </label>
+
+            {zibalForm.sandbox && (
+              <div>
+                <label style={{ display: 'block', fontSize: '13px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
+                  شماره‌های مجاز خرید در سندباکس:
+                </label>
+                <textarea
+                  placeholder={'09352913139\n09128066062\n09339945047'}
+                  value={zibalForm.sandbox_whitelist_text}
+                  onChange={e => setZibalForm({ ...zibalForm, sandbox_whitelist_text: e.target.value })}
+                  dir="ltr"
+                  rows={4}
+                  style={{
+                    width: '100%',
+                    padding: '10px 14px',
+                    borderRadius: '8px',
+                    border: '1.5px solid #e2e8f0',
+                    fontSize: '13px',
+                    fontFamily: 'monospace',
+                    resize: 'vertical'
+                  }}
+                />
+                <small style={{ display: 'block', color: '#64748b', fontSize: '11.5px', marginTop: '4px' }}>
+                  در حالت سندباکس فقط این شماره‌ها می‌توانند خرید تستی انجام دهند؛ سایر کاربران هشدار دریافت می‌کنند و خرید برایشان متوقف می‌شود.
+                </small>
+              </div>
+            )}
 
             <div>
               <label style={{ display: 'block', fontSize: '13px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>

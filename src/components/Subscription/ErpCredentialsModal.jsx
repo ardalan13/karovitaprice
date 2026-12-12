@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Lock, Mail, X, Loader2 } from 'lucide-react';
 import { api } from '../../services/api';
+import { FieldLabel } from '../Common/FieldTip';
 
 export function ErpCredentialsModal({ open, initialEmail = '', onClose, onSaved }) {
   const [email, setEmail] = useState(initialEmail || '');
@@ -101,7 +102,7 @@ export function ErpCredentialsModal({ open, initialEmail = '', onClose, onSaved 
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13, fontWeight: 700, color: '#1e293b' }}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-              <Mail size={15} /> ایمیل (الزامی)
+              <Mail size={15} /> <FieldLabel tip="آدرسی که برای ورود با رمز عبور به پنل ERP استفاده می‌شود؛ باید در دسترس شما باشد.">ایمیل (الزامی)</FieldLabel>
             </span>
             <input
               type="email"
@@ -121,7 +122,7 @@ export function ErpCredentialsModal({ open, initialEmail = '', onClose, onSaved 
 
           <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13, fontWeight: 700, color: '#1e293b' }}>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-              <Lock size={15} /> رمز عبور پنل ERP (حداقل ۸ کاراکتر)
+              <Lock size={15} /> <FieldLabel tip="با این رمز مستقیم وارد پنل ERP اختصاصی خود می‌شوید.">رمز عبور پنل ERP (حداقل ۸ کاراکتر)</FieldLabel>
             </span>
             <input
               type="password"
@@ -141,7 +142,7 @@ export function ErpCredentialsModal({ open, initialEmail = '', onClose, onSaved 
           </label>
 
           <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13, fontWeight: 700, color: '#1e293b' }}>
-            <span>تکرار رمز عبور</span>
+            <span><FieldLabel tip="دقیقاً همان رمز بالا را دوباره وارد کنید.">تکرار رمز عبور</FieldLabel></span>
             <input
               type="password"
               dir="ltr"

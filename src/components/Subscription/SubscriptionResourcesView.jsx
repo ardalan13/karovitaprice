@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { SandboxNotice } from '../Payments/SandboxNotice';
 import { 
   ArrowRight, 
   Layers, 
@@ -710,6 +711,8 @@ export function SubscriptionResourcesView({ subscription, user, onBack, onUpdate
                 </div>
               </div>
             </div>
+
+            <SandboxNotice />
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px' }}>
               <button type="button" className="btn-secondary" onClick={() => setShowReviewSection(false)}>

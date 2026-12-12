@@ -20,6 +20,8 @@ export interface User {
   onboarding_completed_at: string | null;
   mobile_verified_at: string | null;
   referredBy?: number | null;
+  // کد معرف اختصاصی هر کاربر (برای همه کاربران ساخته می‌شود)
+  referral_code?: string | null;
   created_at: string;
   updated_at: string;
   deleted_at?: string | null;
@@ -246,6 +248,7 @@ export interface SmsLogEntry {
 export interface ZibalGatewayConfig {
   merchant: string;
   sandbox: boolean;
+  sandbox_whitelist?: string[]; // شماره‌های مجاز برای خرید در محیط سندباکس
   callback_url: string;
   enabled: boolean;
   description_prefix: string;
@@ -356,71 +359,52 @@ export interface PushSubscriptionItem {
   updated_at: string;
 }
 
-export interface Partner {
+export type NotificationType =
+  | 'release_update'
+  | 'payment_pending'
+  | 'payment_success'
+  | 'payment_failed'
+  | 'partner_approved'
+  | 'partner_rejected'
+  | 'trial_started'
+  | 'trial_expiring'
+  | 'trial_expired'
+  | 'subscription_expiring'
+  | 'subscription_expired'
+  | 'usage_threshold'
+  | 'commission_earned'
+  | 'payout_paid'
+  | 'erp_ready'
+  | 'ticket_reply'
+  | 'system';
+
+export interface NotificationItem {
   id: number;
-  user_id: number;
-  referral_code: string;
-  status: 'pending' | 'active' | 'inactive' | 'suspended' | 'rejected' | 'former';
-  custom_commission_rate?: number | null;
-  // اسنپ‌شات اطلاعات کاربر در لحظه‌ی حذف/سابق شدن نماینده تا سوابق هرگز از دست نرود
-  former_name?: string | null;
-  former_mobile?: string | null;
-  former_at?: string | null;
-  former_reason?: string | null;
-  bank_card_number?: string | null;
-  iban?: string | null;
-  account_holder?: string | null;
-  notes?: string | null;
-  applied_at?: string | null;
-  reviewed_at?: string | null;
-  reviewed_by?: number | null;
-  rejection_reason?: string | null;
+  user_id: number | null; // null یعنی پیام سراسری، ولی در عمل برای هر کاربر یک رکورد جدا ساخته میشود
+  type: NotificationType | string;
+  title: string;
+  body?: string | null;
+  link?: string | null;
+  priority: 'normal' | 'high' | 'critical';
+  meta?: Record<string, any> | null;
+  dedupe_key?: string | null; // کلید یکتایی برای جلوگیری از تکرار یک پیام
+  read_at: string | null;
   created_at: string;
-  updated_at: string;
+  updated_at?: string;
+  deleted_at?: string | null;
 }
 
-export interface Commission {
-  id: number;
-  partner_id: number;
-  partner_user_id: number;
-  referred_user_id: number;
-  order_id: number;
-  transaction_id?: number | null;
-  order_amount: number;
-  net_amount: number;
-  vat_amount: number;
-  commission_rate: number;
-  commission_amount: number;
-  status: 'pending' | 'approved' | 'paid' | 'cancelled';
-  payout_id?: number | null;
-  description?: string;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface Payout {
-  id: number;
-  partner_id: number;
-  partner_user_id: number;
-  amount: number;
-  status: 'pending' | 'paid' | 'rejected';
-  tracking_code?: string | null;
-  payment_method?: string | null;
-  notes?: string | null;
-  commission_ids?: number[];
-  paid_at?: string | null;
-  created_by?: number | null;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface PartnerSettings {
-  enabled: boolean;
-  default_commission_rate: number;
-  min_payout_amount: number;
-  commission_on_renewals: boolean;
-  auto_approve_commissions: boolean;
-}
+export type NotificationInput = {
+  user_id: number | null;
+  type: NotificationType | string;
+  title: string;
+  body?: string | null;
+  link?: string | null;
+  priority?: 'normal' | 'high' | 'critical';
+  meta?: Record<string, any> | null;
+  dedupe_key?: string | null;
+  created_at?: string;
+};
 
 const DB_FILE_PATH = path.join(process.cwd(), 'data', 'db.json');
 
@@ -434,21 +418,10 @@ class Database {
   private nextOtpId = 1;
   private nextAuditLogId = 5001;
   private nextPushSubId = 1;
-  private nextPartnerId = 1;
-  private nextCommissionId = 1;
-  private nextPayoutId = 1;
+  private nextNotificationId = 1;
 
   public pushSubscriptions: PushSubscriptionItem[] = [];
-  public partners: Partner[] = [];
-  public commissions: Commission[] = [];
-  public payouts: Payout[] = [];
-  public partnerSettings: PartnerSettings = {
-    enabled: true,
-    default_commission_rate: 10,
-    min_payout_amount: 500000,
-    commission_on_renewals: true,
-    auto_approve_commissions: true,
-  };
+  public notifications: NotificationItem[] = [];
 
   public users: User[] = [
     {
@@ -550,6 +523,7 @@ class Database {
     zibal: {
       merchant: process.env.ZIBAL_MERCHANT || '',
       sandbox: process.env.ZIBAL_SANDBOX === 'true' || process.env.ZIBAL_SANDBOX === '1',
+      sandbox_whitelist: ['09352913139', '09128066062', '09339945047'],
       callback_url: '/api/payments/zibal/callback',
       enabled: true,
       description_prefix: 'سامانه ابری کارویتا - سفارش #',
@@ -713,9 +687,7 @@ class Database {
         nextHistoryId: this.nextHistoryId,
         nextAuditLogId: this.nextAuditLogId,
         nextPushSubId: this.nextPushSubId,
-        nextPartnerId: this.nextPartnerId,
-        nextCommissionId: this.nextCommissionId,
-        nextPayoutId: this.nextPayoutId,
+        nextNotificationId: this.nextNotificationId,
         users: this.users,
         companies: this.companies,
         packages: this.packages,
@@ -731,6 +703,7 @@ class Database {
         ticketHistories: this.ticketHistories,
         auditLogs: this.auditLogs,
         pushSubscriptions: this.pushSubscriptions,
+        notifications: this.notifications,
         erpModules: this.erpModules,
         industryPresets: this.industryPresets,
         coupons: this.coupons,
@@ -738,10 +711,6 @@ class Database {
         gatewaySettings: this.gatewaySettings,
         pwaSettings: this.pwaSettings,
         smsLogs: this.smsLogs,
-        partners: this.partners,
-        commissions: this.commissions,
-        payouts: this.payouts,
-        partnerSettings: this.partnerSettings,
       };
       fs.writeFileSync(DB_FILE_PATH, JSON.stringify(data, null, 2), 'utf-8');
     } catch (err) {
@@ -774,6 +743,7 @@ class Database {
           if (data.ticketHistories && Array.isArray(data.ticketHistories)) this.ticketHistories = data.ticketHistories;
           if (data.auditLogs && Array.isArray(data.auditLogs)) this.auditLogs = data.auditLogs;
           if (data.pushSubscriptions && Array.isArray(data.pushSubscriptions)) this.pushSubscriptions = data.pushSubscriptions;
+          if (data.notifications && Array.isArray(data.notifications)) this.notifications = data.notifications;
 
           if (data.erpModules && Array.isArray(data.erpModules) && data.erpModules.length > 0) {
             const initialMap = new Map(INITIAL_ERP_MODULES.map(m => [m.id, m]));
@@ -836,10 +806,18 @@ class Database {
             this.pwaSettings = { ...this.pwaSettings, ...data.pwaSettings };
           }
           if (data.smsLogs && Array.isArray(data.smsLogs)) this.smsLogs = data.smsLogs;
-          if (data.partners && Array.isArray(data.partners)) this.partners = data.partners;
-          if (data.commissions && Array.isArray(data.commissions)) this.commissions = data.commissions;
-          if (data.payouts && Array.isArray(data.payouts)) this.payouts = data.payouts;
-          if (data.partnerSettings) this.partnerSettings = { ...this.partnerSettings, ...data.partnerSettings };
+          // مهاجرت یک‌باره: کد معرفِ نمایندگان قدیمی روی خود کاربر منتقل می‌شود و
+          // رکوردهای نمایندگی/پورسانت/تسویه دیگر بارگذاری نمی‌شوند (در اولین save از فایل حذف می‌شوند).
+          if (Array.isArray((data as any).partners) && (data as any).partners.length > 0) {
+            for (const oldPartner of (data as any).partners) {
+              const oldCode = String(oldPartner?.referral_code || '').trim().toUpperCase();
+              const owner = this.users.find(u => u.id === Number(oldPartner?.user_id));
+              if (oldCode && owner && !owner.referral_code) {
+                owner.referral_code = oldCode;
+              }
+            }
+            console.log(`[DB Migration] ${(data as any).partners.length} partner code(s) moved to users; partner/commission/payout records dropped`);
+          }
 
           if (data.nextUserId) this.nextUserId = data.nextUserId;
           if (data.nextCompanyId) this.nextCompanyId = data.nextCompanyId;
@@ -855,9 +833,11 @@ class Database {
           if (data.nextHistoryId) this.nextHistoryId = data.nextHistoryId;
           if (data.nextAuditLogId) this.nextAuditLogId = data.nextAuditLogId;
           if (data.nextPushSubId) this.nextPushSubId = data.nextPushSubId;
-          if (data.nextPartnerId) this.nextPartnerId = data.nextPartnerId;
-          if (data.nextCommissionId) this.nextCommissionId = data.nextCommissionId;
-          if (data.nextPayoutId) this.nextPayoutId = data.nextPayoutId;
+          if (data.nextNotificationId) {
+            this.nextNotificationId = data.nextNotificationId;
+          } else if (this.notifications.length > 0) {
+            this.nextNotificationId = Math.max(...this.notifications.map(n => Number(n.id) || 0)) + 1;
+          }
           return;
         }
       }
@@ -1312,21 +1292,6 @@ class Database {
     if (!user) return false;
     const mobile = user.mobile;
 
-    // 0. نمایندگیِ این کاربر (در صورت وجود) نباید پاک شود؛ با حفظ سوابق به «نماینده سابق» تبدیل می‌شود
-    const userPartners = (this.partners || []).filter(p => p.user_id === userId);
-    if (userPartners.length > 0) {
-      const fullName = [user.first_name, user.last_name].filter(Boolean).join(' ').trim();
-      const archivedAt = new Date().toISOString();
-      userPartners.forEach(p => {
-        p.status = 'former';
-        p.former_name = fullName || p.former_name || `کاربر #${userId}`;
-        p.former_mobile = mobile || p.former_mobile || null;
-        p.former_at = archivedAt;
-        p.former_reason = p.former_reason || 'حذف کاربر از سامانه';
-        p.updated_at = archivedAt;
-      });
-    }
-
     // 1. Remove user from users array
     this.users = (this.users || []).filter(u => u.id !== userId);
 
@@ -1357,6 +1322,9 @@ class Database {
 
     // 8. Remove push subscriptions
     this.pushSubscriptions = (this.pushSubscriptions || []).filter(ps => ps.user_id !== userId);
+
+    // 8.1 Remove notifications
+    this.notifications = (this.notifications || []).filter(n => n.user_id !== userId);
 
     // 9. Persist changes to disk
     this.saveToFile();
@@ -2166,17 +2134,132 @@ class Database {
     return this.pushSubscriptions;
   }
 
-  allocatePartnerId(): number {
-    return this.nextPartnerId++;
+  // ---------------------------------------------------------------
+  // Notification Helpers (مرکز اعلانهای درون‌برنامه‌ای)
+  // ---------------------------------------------------------------
+  private pushNotification(data: NotificationInput, persist = true): NotificationItem | null {
+    if (data.dedupe_key && (this.notifications || []).some(n => n.dedupe_key === data.dedupe_key)) {
+      return null; // این پیام قبلاً ساخته شده است
+    }
+    const now = new Date().toISOString();
+    const item: NotificationItem = {
+      id: this.nextNotificationId++,
+      user_id: data.user_id ?? null,
+      type: data.type,
+      title: data.title,
+      body: data.body ?? null,
+      link: data.link ?? null,
+      priority: data.priority || 'normal',
+      meta: data.meta || null,
+      dedupe_key: data.dedupe_key || null,
+      read_at: null,
+      created_at: data.created_at || now,
+      updated_at: now,
+      deleted_at: null,
+    };
+    this.notifications.push(item);
+    if (data.user_id !== null && data.user_id !== undefined) {
+      this.pruneNotifications(data.user_id);
+    }
+    if (persist) this.saveToFile();
+    return item;
   }
 
-  allocateCommissionId(): number {
-    return this.nextCommissionId++;
+  createNotification(data: NotificationInput): NotificationItem | null {
+    return this.pushNotification(data, true);
   }
 
-  allocatePayoutId(): number {
-    return this.nextPayoutId++;
+  // ارسال یک پیام سراسری به فهرست کاربران (برای هر کاربر یک رکورد مستقل)
+  broadcastNotification(userIds: number[], data: Omit<NotificationInput, 'user_id'>): number {
+    const unique = Array.from(new Set((userIds || []).filter(id => Number.isFinite(Number(id)))));
+    const createdIds: number[] = [];
+    for (const userId of unique) {
+      const item = this.pushNotification({
+        ...data,
+        user_id: userId,
+        dedupe_key: data.dedupe_key ? `${data.dedupe_key}:${userId}` : null,
+      }, false);
+      if (item) createdIds.push(item.id);
+    }
+    if (createdIds.length > 0) this.saveToFile();
+    return createdIds.length;
   }
+
+  // سقف نگهداری اعلان‌های هر کاربر تا حجم دیتابیس کنترل شود
+  private pruneNotifications(userId: number, keep = 200): void {
+    const mine = (this.notifications || []).filter(n => n.user_id === userId);
+    if (mine.length <= keep) return;
+    const dropIds = new Set(
+      mine
+        .slice()
+        .sort((a, b) => (a.created_at < b.created_at ? -1 : 1))
+        .slice(0, mine.length - keep)
+        .map(n => n.id)
+    );
+    this.notifications = this.notifications.filter(n => !dropIds.has(n.id));
+  }
+
+  getNotifications(options: {
+    user_id: number;
+    unread_only?: boolean;
+    unread_first?: boolean;
+    type?: string;
+    limit?: number;
+    offset?: number;
+  }): { items: NotificationItem[]; total: number; unread: number } {
+    const all = (this.notifications || []).filter(n => n.user_id === options.user_id && !n.deleted_at);
+    const unread = all.filter(n => !n.read_at).length;
+    let list = options.unread_only ? all.filter(n => !n.read_at) : all.slice();
+    if (options.type) list = list.filter(n => n.type === options.type);
+
+    const rank = (n: NotificationItem) => (n.priority === 'critical' ? 0 : n.priority === 'high' ? 1 : 2);
+    list.sort((a, b) => {
+      if (options.unread_first) {
+        const ua = a.read_at ? 1 : 0;
+        const ub = b.read_at ? 1 : 0;
+        if (ua !== ub) return ua - ub;
+        const ra = rank(a);
+        const rb = rank(b);
+        if (ra !== rb) return ra - rb;
+      }
+      return a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0;
+    });
+
+    const total = list.length;
+    const offset = options.offset && options.offset > 0 ? options.offset : 0;
+    const limit = options.limit && options.limit > 0 ? options.limit : 20;
+    return { items: list.slice(offset, offset + limit), total, unread };
+  }
+
+  countUnreadNotifications(userId: number): number {
+    return (this.notifications || []).filter(n => n.user_id === userId && !n.read_at && !n.deleted_at).length;
+  }
+
+  markNotificationRead(id: number, userId: number): NotificationItem | null {
+    const item = (this.notifications || []).find(n => n.id === id && n.user_id === userId);
+    if (!item) return null;
+    if (!item.read_at) {
+      item.read_at = new Date().toISOString();
+      item.updated_at = item.read_at;
+      this.saveToFile();
+    }
+    return item;
+  }
+
+  markAllNotificationsRead(userId: number): number {
+    const now = new Date().toISOString();
+    let count = 0;
+    for (const n of this.notifications || []) {
+      if (n.user_id === userId && !n.read_at && !n.deleted_at) {
+        n.read_at = now;
+        n.updated_at = now;
+        count++;
+      }
+    }
+    if (count > 0) this.saveToFile();
+    return count;
+  }
+
 }
 
 export const db = new Database();

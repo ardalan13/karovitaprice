@@ -8,6 +8,7 @@ import { initPerformanceMonitoring } from './services/vitals';
 import { registerServiceWorker } from './services/pwa';
 import { saveAuthState, getAuthToken, getStoredRole, saveStoredRole, clearAuthState } from './services/authStorage';
 import { UserTicketsView } from './components/Tickets/UserTicketsView';
+import { FieldLabel } from './components/Common/FieldTip';
 
 // Initialize Unified Local Error Logger & Web Vitals Monitoring at application startup
 initClientLogger();
@@ -39,6 +40,8 @@ import { AdminSubscriptionsManagement } from './components/Admin/AdminSubscripti
 import { UserPartnerView } from './components/Partner/UserPartnerView';
 import { AdminPartnersManagement } from './components/Admin/AdminPartnersManagement';
 import { ThemeToggle } from './components/Common/ThemeToggle';
+import { NotificationBell } from './components/Common/NotificationBell';
+import { NotificationsPage } from './components/Notifications/NotificationsPage';
 import { SalesPerformanceChart } from './components/Dashboard/SalesPerformanceChart';
 import './styles/app.css';
 
@@ -203,7 +206,7 @@ function Auth({ defaultIntent }) {
       setError('');
 
       // کد معرف معلق (از لینک رفرال ?ref=...) در صورت وجود به سرور ارسال می‌شود
-      // تا اگر کاربر تازه‌وارد باشد، خودکار زیرمجموعه صاحب کد شود.
+      // تا اگر کاربر تازه‌وارد باشد، خودکار به کد معرف ثبت شود.
       let pendingRefCode = '';
       try {
         pendingRefCode = (localStorage.getItem('karovita_pending_ref') || '').trim();
@@ -221,7 +224,7 @@ function Auth({ defaultIntent }) {
       if (r?.referral?.applied) {
         try {
           localStorage.removeItem('karovita_pending_ref');
-          localStorage.setItem('karovita_referral_notice', 'کد معرف با موفقیت ثبت شد و شما به زیرمجموعه‌های این نماینده اضافه شدید.');
+          localStorage.setItem('karovita_referral_notice', 'کد معرف با موفقیت ثبت شد.');
         } catch {}
       }
 
@@ -318,7 +321,7 @@ function Auth({ defaultIntent }) {
       <div className="single-form">
         {stage === 'mobile' ? (
           <label>
-            شماره موبایل
+            <FieldLabel tip="کد تأیید ۵ رقمی به همین شماره پیامک می‌شود و ورود شما با همین شماره است.">شماره موبایل</FieldLabel>
             <input
               dir="ltr"
               value={mobile}
@@ -342,7 +345,7 @@ function Auth({ defaultIntent }) {
           </label>
         ) : (
           <label>
-            کد تأیید پیامکی (۵ رقم)
+            <FieldLabel tip="کد ۵ رقمی پیامک‌شده را وارد کنید؛ اگر منقضی شد دوباره درخواست کد بدهید.">کد تأیید پیامکی (۵ رقم)</FieldLabel>
             <div style={{ position: 'relative' }}>
               <input
                 ref={codeInputRef}
@@ -560,7 +563,7 @@ function DomainSetup() {
       <p>آدرس پنل ERP اختصاصی شرکت شما به این صورت ساخته می‌شود.</p>
       <div style={{ marginTop: 18, marginBottom: 12 }}>
         <label style={{ display: 'block', fontWeight: 700, fontSize: 14, color: '#1e293b', marginBottom: 8 }}>
-          نام دامنه دلخواه
+          <FieldLabel tip="فقط حروف انگلیسی کوچک، اعداد و خط تیره؛ حداقل ۳ کاراکتر. آدرس پنل شما my-company.erp.karovita.ir می‌شود.">نام دامنه دلخواه</FieldLabel>
         </label>
         <div
           dir="ltr"
@@ -655,18 +658,12 @@ function UserInfo() {
       return { first_name: '', last_name: '', email: '' };
     }
   });
-  const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [hasErpPassword, setHasErpPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     api('/onboarding')
       .then(r => {
-        if (r?.has_erp_password) {
-          setHasErpPassword(true);
-        }
         if (r && r.user) {
           setF(prev => {
             const next = {
@@ -696,15 +693,6 @@ function UserInfo() {
     if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       return setError('وارد کردن ایمیل معتبر الزامی است.');
     }
-    if (!hasErpPassword && password.length < 8) {
-      return setError('رمز عبور پنل ERP باید حداقل ۸ کاراکتر باشد.');
-    }
-    if (password && password.length < 8) {
-      return setError('رمز عبور پنل ERP باید حداقل ۸ کاراکتر باشد.');
-    }
-    if (password && password !== confirmPassword) {
-      return setError('تکرار رمز عبور مطابقت ندارد.');
-    }
     try {
       setLoading(true);
       setError('');
@@ -714,7 +702,6 @@ function UserInfo() {
           first_name: f.first_name.trim(),
           last_name: f.last_name.trim(),
           email: cleanEmail,
-          ...(password ? { password } : {}),
         }),
       });
       localStorage.setItem('draft_onboard_user', JSON.stringify({ ...f, email: cleanEmail }));
@@ -734,36 +721,19 @@ function UserInfo() {
   return (
     <Onboard active={1}>
       <h1>اطلاعات کاربری</h1>
-      <p>ایمیل و رمز عبور زیر برای ورود مستقیم با پسورد به پنل ERP اختصاصی شما استفاده می‌شود.</p>
+      <p>ایمیل شما برای ورود و ارتباطات پنل ERP اختصاصی کارویتا استفاده می‌شود.</p>
       <div className="form-grid">
-        <Field label="نام" value={f.first_name} set={v => handleChange('first_name', v)} />
-        <Field label="نام خانوادگی" value={f.last_name} set={v => handleChange('last_name', v)} />
+        <Field label="نام (الزامی)" tip="همین نام در فاکتورها و پنل نمایش داده می‌شود." value={f.first_name} set={v => handleChange('first_name', v)} />
+        <Field label="نام خانوادگی (الزامی)" tip="در فاکتور رسمی و قراردادها درج می‌شود." value={f.last_name} set={v => handleChange('last_name', v)} />
         <Field
           wide
           label="ایمیل (الزامی)"
+          tip="برای ورود با رمز عبور و دریافت اعلان‌ها و اطلاعات اشتراک استفاده می‌شود."
           type="email"
           dir="ltr"
           placeholder="name@company.com"
           value={f.email}
           set={v => handleChange('email', v)}
-        />
-        <Field
-          label={hasErpPassword ? 'رمز عبور جدید پنل ERP (اختیاری)' : 'رمز عبور پنل ERP (الزامی)'}
-          type="password"
-          dir="ltr"
-          autoComplete="new-password"
-          placeholder="حداقل ۸ کاراکتر"
-          value={password}
-          set={setPassword}
-        />
-        <Field
-          label="تکرار رمز عبور پنل ERP"
-          type="password"
-          dir="ltr"
-          autoComplete="new-password"
-          placeholder="تکرار رمز عبور"
-          value={confirmPassword}
-          set={setConfirmPassword}
         />
       </div>
       {error && <div className="alert error">{error}</div>}
@@ -829,17 +799,8 @@ function Company() {
   };
 
   async function submit() {
-    if (!f.name?.trim()) {
-      return setError('لطفاً نام شرکت یا کسب‌وکار خود را وارد کنید.');
-    }
     if (!f.industry || !f.industry.trim()) {
       return setError('انتخاب حوزه فعالیت (صنف تخصصی) الزامی است.');
-    }
-    if (!f.employee_count) {
-      return setError('لطفاً تعداد کارکنان را مشخص فرمایید.');
-    }
-    if (!f.job_title) {
-      return setError('لطفاً سمت خود در شرکت را مشخص فرمایید.');
     }
 
     try {
@@ -896,10 +857,10 @@ function Company() {
       <h1>مشخصات شرکت</h1>
       <p>برای پیشنهاد بهترین اشتراک و پیکربندی ماژول‌ها، صنف و کسب‌وکار خود را معرفی کنید.</p>
       <div className="form-grid">
-        <Field label="نام شرکت یا کسب‌وکار" value={f.name} set={v => handleChange('name', v)} />
-        <Field label="تعداد کارکنان" type="number" value={f.employee_count} set={v => handleChange('employee_count', v)} />
+        <Field label="نام شرکت یا کسب‌وکار (اختیاری)" tip="نام رسمی شرکت یا کسب‌وکار شما برای پیشنهاد اشتراک و ماژول‌ها." value={f.name} set={v => handleChange('name', v)} />
+        <Field label="تعداد کارکنان (اختیاری)" tip="برای انتخاب پکیج مناسب و محاسبه قیمت اشتراک." type="number" min="0" value={f.employee_count} set={v => handleChange('employee_count', v)} />
         <label>
-          حوزه فعالیت (صنف تخصصی)
+          <FieldLabel tip="صنفی که بیشترین فعالیت شماست؛ ماژول‌های پیشنهادی بر اساس آن انتخاب می‌شود.">حوزه فعالیت (صنف تخصصی) (الزامی)</FieldLabel>
           <select 
             value={currentPresetValue} 
             onChange={e => handleChange('industry', e.target.value)}
@@ -915,7 +876,7 @@ function Company() {
           </select>
         </label>
         <label>
-          سمت شما
+          <FieldLabel tip="سمت شما در شرکت، برای تنظیم سطح دسترسی در پنل.">سمت شما (اختیاری)</FieldLabel>
           <select value={f.job_title} onChange={e => handleChange('job_title', e.target.value)}>
             <option value="">انتخاب کنید</option>
             {JOB_TITLE_OPTIONS.map(opt => (
@@ -939,10 +900,10 @@ function Company() {
   );
 }
 
-function Field({ label, value, set, type = 'text', wide, disabled = false, placeholder = '', ...rest }) {
+function Field({ label, tip, value, set, type = 'text', wide, disabled = false, placeholder = '', ...rest }) {
   return (
     <label className={wide ? 'wide' : ''}>
-      {label}
+      <FieldLabel tip={tip}>{label}</FieldLabel>
       <input 
         type={type} 
         value={value ?? ''} 
@@ -1137,18 +1098,21 @@ function ProfileSettings({ user, onUpdateUser }) {
       <div className="form-grid profile" style={{ marginTop: '16px' }}>
         <Field 
           label="نام" 
+          tip="همین نام در فاکتورها و پنل نمایش داده می‌شود."
           value={profile.first_name} 
           disabled={!isEditing}
           set={v => setProfile({ ...profile, first_name: v })} 
         />
         <Field 
           label="نام خانوادگی" 
+          tip="در فاکتور رسمی و قراردادها درج می‌شود."
           value={profile.last_name} 
           disabled={!isEditing}
           set={v => setProfile({ ...profile, last_name: v })} 
         />
         <Field 
           label="کد ملی" 
+          tip="۱۰ رقم بدون خط تیره و فاصله؛ برای فاکتور رسمی لازم است."
           value={profile.national_code} 
           disabled={!isEditing}
           placeholder="کد ملی ۱۰ رقمی"
@@ -1158,12 +1122,14 @@ function ProfileSettings({ user, onUpdateUser }) {
         />
         <Field 
           label="شماره تلفن همراه (شناسه حساب)" 
+          tip="شناسه ورود شماست؛ برای تغییر شماره با پشتیبانی تیکت بزنید."
           value={profile.mobile} 
           disabled={true}
           placeholder="09xxxxxxxxx"
         />
         <Field 
           label="ایمیل" 
+          tip="برای ورود با رمز عبور و دریافت اعلان‌ها استفاده می‌شود."
           type="email"
           value={profile.email} 
           disabled={!isEditing}
@@ -1172,7 +1138,7 @@ function ProfileSettings({ user, onUpdateUser }) {
         />
 
         <label>
-          سمت سازمانی
+          <FieldLabel tip="سمت شما در شرکت، برای نمایش در پنل و تنظیم سطح دسترسی.">سمت سازمانی</FieldLabel>
           <select 
             value={profile.job_title || ''} 
             disabled={!isEditing}
@@ -1406,16 +1372,15 @@ function Plans() {
 const userNav = [
   ['overview', 'داشبورد', LayoutDashboard],
   ['payments', 'پرداخت‌ها', Receipt],
-  ['partners', 'نمایندگی و کسب درآمد', Award],
+  ['partners', 'همکاری و کسب درآمد', Award],
   ['support', 'پشتیبانی', Headphones],
   ['profile', 'تنظیمات حساب', Settings],
 ];
 
-function Shell({ admin = false, tab, setTab, children, name, role, partnerTag = null }) {
+function Shell({ admin = false, tab, setTab, children, name, role }) {
   const [open, setOpen] = useState(false);
   const [badgeCount, setBadgeCount] = useState(0);
   const [pendingPaymentsCount, setPendingPaymentsCount] = useState(0);
-  const [pendingPartnersCount, setPendingPartnersCount] = useState(0);
   const isFetchingRef = useRef(false);
 
   const fetchBadge = () => {
@@ -1433,13 +1398,7 @@ function Shell({ admin = false, tab, setTab, children, name, role, partnerTag = 
           .catch(() => {})
       : Promise.resolve();
 
-    const p3 = admin
-      ? api('/admin/partners/pending-count')
-          .then(res => setPendingPartnersCount(res.count ?? 0))
-          .catch(() => {})
-      : Promise.resolve();
-
-    Promise.allSettled([p1, p2, p3]).finally(() => {
+    Promise.allSettled([p1, p2]).finally(() => {
       isFetchingRef.current = false;
     });
   };
@@ -1475,7 +1434,7 @@ function Shell({ admin = false, tab, setTab, children, name, role, partnerTag = 
       ['packages', 'سیستم قیمت‌گذاری و تب‌ها', Package],
       ['orders', 'خرید و تراکنش‌ها', CreditCard],
       ['subscriptions', 'اشتراک‌ها و آزمایشی', Clock3],
-      ['partners', 'مدیریت نمایندگان', Award],
+      ['partners', 'مدیریت همکاران', Award],
       ['tickets', 'مدیریت تیکت‌های پشتیبانی', Headphones],
       ['gateways', 'درگاه شاپرک و SMS.ir', MessageSquare],
       ['audit', 'لاگ‌های امنیتی (Audit)', ShieldCheck],
@@ -1484,10 +1443,10 @@ function Shell({ admin = false, tab, setTab, children, name, role, partnerTag = 
     ]
   ) : (
     (isSupport || userRole === 'admin') ? [
-      ['support', 'مدیریت تیکت‌های پشتیبانی', Headphones],
       ['overview', 'داشبورد', LayoutDashboard],
       ['payments', 'پرداخت‌ها', Receipt],
-      ['partners', 'نمایندگی و کسب درآمد', Award],
+      ['support', 'مدیریت تیکت‌های پشتیبانی', Headphones],
+      ['partners', 'همکاری و کسب درآمد', Award],
       ['profile', 'تنظیمات حساب', Settings],
     ] : userNav
   );
@@ -1503,7 +1462,6 @@ function Shell({ admin = false, tab, setTab, children, name, role, partnerTag = 
           {nav.map(([id, label, Icon]) => {
             const hasTicketBadge = (id === 'support' || id === 'tickets') && badgeCount > 0;
             const hasPaymentBadge = id === 'payments' && pendingPaymentsCount > 0;
-            const hasPartnerBadge = admin && id === 'partners' && pendingPartnersCount > 0;
             return (
               <button key={id} className={tab === id ? 'active' : ''} onClick={() => { setTab(id); setOpen(false); }}>
                 <Icon />
@@ -1522,15 +1480,6 @@ function Shell({ admin = false, tab, setTab, children, name, role, partnerTag = 
                     {Number(pendingPaymentsCount).toLocaleString('fa-IR')}
                   </span>
                 )}
-                {hasPartnerBadge && (
-                  <span
-                    className="nav-badge"
-                    style={{ background: '#f59e0b', color: '#ffffff', animation: 'pulse 2s infinite' }}
-                    title={`${Number(pendingPartnersCount).toLocaleString('fa-IR')} درخواست نمایندگی در انتظار تایید`}
-                  >
-                    {Number(pendingPartnersCount).toLocaleString('fa-IR')}
-                  </span>
-                )}
               </button>
             );
           })}
@@ -1547,25 +1496,6 @@ function Shell({ admin = false, tab, setTab, children, name, role, partnerTag = 
             <b>{admin ? 'پنل مدیریت' : 'پنل کاربری'}</b>
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
               <span>{name || 'کارویتا'}</span>
-              {!admin && partnerTag && (
-                <span
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                    padding: '2px 10px',
-                    borderRadius: '999px',
-                    fontSize: '0.75rem',
-                    fontWeight: 700,
-                    background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.16), rgba(5, 150, 105, 0.22))',
-                    color: '#059669',
-                    border: '1px solid rgba(16, 185, 129, 0.35)',
-                  }}
-                >
-                  <Award size={13} />
-                  <span>{partnerTag}</span>
-                </span>
-              )}
             </span>
           </div>
           <div style={{ marginRight: 'auto', display: 'flex', alignItems: 'center', gap: '12px' }}>
@@ -1580,6 +1510,7 @@ function Shell({ admin = false, tab, setTab, children, name, role, partnerTag = 
                 </a>
               )
             )}
+            <NotificationBell />
             <ThemeToggle />
           </div>
         </header>
@@ -1813,32 +1744,12 @@ function Dashboard() {
       setTab={setTab}
       name={currentUser.first_name || 'کاربر'}
       role={currentUser?.role}
-      partnerTag={currentUser?.is_partner ? (currentUser?.partner_tag || 'نماینده رسمی') : null}
     >
       {tab !== 'support' && tab !== 'renew' && tab !== 'resources' && (
         <div className="page-head">
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
               <h1>سلام {currentUser.first_name || 'کاربر عزیز'} 👋</h1>
-              {currentUser?.is_partner && (
-                <span
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '5px',
-                    padding: '4px 12px',
-                    borderRadius: '999px',
-                    fontSize: '0.8rem',
-                    fontWeight: 700,
-                    background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.16), rgba(5, 150, 105, 0.22))',
-                    color: '#059669',
-                    border: '1px solid rgba(16, 185, 129, 0.35)',
-                  }}
-                >
-                  <Award size={15} />
-                  <span>{currentUser.partner_tag || 'نماینده رسمی'}</span>
-                </span>
-              )}
             </div>
             <p>وضعیت حساب و سرویس‌های خود را از اینجا مدیریت کنید.</p>
           </div>
@@ -2827,6 +2738,7 @@ function App() {
         <Route path="/onboarding/company" element={<Guard><Company /></Guard>} />
         <Route path="/plans" element={<Guard><Plans /></Guard>} />
         <Route path="/dashboard" element={<Guard><Dashboard /></Guard>} />
+        <Route path="/notifications" element={<Guard><NotificationsPage /></Guard>} />
         <Route path="/workspace/:id" element={<Guard><WorkspaceRoute /></Guard>} />
         <Route path="/admin" element={<AdminGuard><Admin /></AdminGuard>} />
         <Route path="*" element={<Navigate to="/" />} />
