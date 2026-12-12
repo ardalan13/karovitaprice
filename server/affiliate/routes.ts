@@ -1,0 +1,449 @@
+import { Router, Request, Response, NextFunction } from 'express';
+import jwt from 'jsonwebtoken';
+import { db, User } from '../db';
+import {
+  registerAffiliateUser,
+  loginAffiliateUser,
+  sanitizeUserForAffiliate,
+  isAgentOrManager,
+  isManager,
+} from './authService';
+import { assignParentManager, getManagerTeam } from './hierarchyService';
+import {
+  submitAgentRequest,
+  submitManagerUpgradeRequest,
+  listMyApplications,
+  getAffiliateDashboardSummary,
+} from './applicationService';
+import { createReferralSale, listMyReferrals } from './salesService';
+import {
+  getAffiliateAdminStats,
+  listAdminRequests,
+  reviewAffiliateRequest,
+  listAdminReferrals,
+  verifyReferralSale,
+  createManualAdminSale,
+  importCsvSalesForAdmin,
+  listAllAffiliatesForAdmin,
+} from './adminService';
+import {
+  getOdooAdapterStatus,
+  testOdooConnection,
+  verifyOdooWebhookSignature,
+  isOdooSyncActive,
+} from './odooAdapter';
+
+type MiddlewareFn = (req: Request, res: Response, next: NextFunction) => any;
+
+export function createAffiliateRouter(
+  authMiddleware: MiddlewareFn,
+  adminMiddleware: MiddlewareFn,
+  jwtSecret: string
+): Router {
+  const router = Router();
+
+  function issueAuthToken(res: Response, user: User): string {
+    const token = jwt.sign({ sub: user.id, role: user.role }, jwtSecret, { expiresIn: '7d' });
+    res.cookie('karovita_token', token, {
+      httpOnly: true,
+      sameSite: 'lax',
+      maxAge: 7 * 24 * 60 * 60 * 1000,
+    });
+    res.cookie('karovita_role', user.role, {
+      sameSite: 'lax',
+      maxAge: 7 * 24 * 60 * 60 * 1000,
+    });
+    return token;
+  }
+
+  // ============================================================================
+  // 1. AUTH & PROFILE (/api/auth/register, /api/auth/login, /api/me/dashboard)
+  // ============================================================================
+  router.post('/auth/register', async (req: Request, res: Response) => {
+    const { full_name, phone, email, password } = req.body || {};
+    const result = await registerAffiliateUser({ full_name, phone, email, password });
+    if (!result.ok) {
+      return res.status(result.status).json({ code: result.code, message: result.error });
+    }
+    const token = issueAuthToken(res, result.user);
+    return res.status(201).json({
+      token,
+      user: sanitizeUserForAffiliate(result.user),
+    });
+  });
+
+  router.post('/auth/login', async (req: Request, res: Response) => {
+    const { phone, password } = req.body || {};
+    const result = await loginAffiliateUser(phone, password);
+    if (!result.ok) {
+      return res.status(result.status).json({ code: result.code, message: result.error });
+    }
+    const token = issueAuthToken(res, result.user);
+    return res.json({
+      token,
+      user: sanitizeUserForAffiliate(result.user),
+    });
+  });
+
+  router.get('/me/dashboard', authMiddleware, (req: Request, res: Response) => {
+    const user = (req as any).user as User;
+    const summary = getAffiliateDashboardSummary(user.id);
+    if (!summary) {
+      return res.status(404).json({ message: 'کاربر یافت نشد.' });
+    }
+    return res.json({
+      user: sanitizeUserForAffiliate(user),
+      ...summary,
+    });
+  });
+
+  // ============================================================================
+  // 2. REQUESTS (/api/requests/agent, /api/requests/manager, /api/requests/my)
+  // ============================================================================
+  router.post('/requests/agent', authMiddleware, (req: Request, res: Response) => {
+    const user = (req as any).user as User;
+    const { full_name, phone, city, activity_field, description, user_note } = req.body || {};
+    const result = submitAgentRequest({
+      user_id: user.id,
+      full_name,
+      phone,
+      city,
+      activity_field,
+      description: description ?? user_note,
+    });
+    if (!result.ok) {
+      return res.status(result.status).json({ code: result.code, message: result.error });
+    }
+    return res.status(201).json({
+      message: 'درخواست نمایندگی شما ثبت شد و در انتظار بررسی مدیریت است.',
+      request: result.application,
+      user: sanitizeUserForAffiliate(user),
+    });
+  });
+
+  router.post('/requests/manager', authMiddleware, (req: Request, res: Response) => {
+    const user = (req as any).user as User;
+    const { user_note, description } = req.body || {};
+    const result = submitManagerUpgradeRequest(user.id, description ?? user_note);
+    if (!result.ok) {
+      return res.status(result.status).json({ code: result.code, message: result.error });
+    }
+    return res.status(201).json({
+      message: 'درخواست ارتقا به مدیر فروش ثبت شد و برای تایید مدیریت ارسال گردید.',
+      request: result.application,
+    });
+  });
+
+  router.get('/requests/my', authMiddleware, (req: Request, res: Response) => {
+    const user = (req as any).user as User;
+    const requests = listMyApplications(user.id);
+    return res.json({ count: requests.length, requests });
+  });
+
+  // ============================================================================
+  // 3. REFERRALS & SALES (/api/referrals, /api/referrals/my)
+  // ============================================================================
+  router.post('/referrals', authMiddleware, (req: Request, res: Response) => {
+    const user = (req as any).user as User;
+    if (!isAgentOrManager(user)) {
+      return res.status(403).json({
+        code: 'AGENT_ROLE_REQUIRED',
+        message: 'فقط نمایندگان تاییدشده یا مدیران فروش مجاز به ثبت مشتری و فروش هستند.',
+      });
+    }
+
+    const {
+      customer_name,
+      customer_phone,
+      customer_mobile,
+      product_name,
+      sale_amount,
+      invoice_amount,
+      invoice_ref,
+      invoice_number,
+      receipt_url,
+      notes,
+    } = req.body || {};
+
+    const result = createReferralSale({
+      agent_id: user.id,
+      customer_name,
+      customer_phone: customer_phone ?? customer_mobile,
+      product_name,
+      invoice_amount: invoice_amount ?? sale_amount ?? 0,
+      invoice_ref: invoice_ref ?? invoice_number ?? null,
+      receipt_url,
+      notes,
+      created_by: user.id,
+      source: 'manual',
+      auto_verify: false,
+    });
+
+    if (!result.ok) {
+      return res.status(result.status).json({ code: result.code, message: result.error });
+    }
+
+    return res.status(201).json({
+      message: 'اطلاعات مشتری و خرید ثبت شد و در انتظار تایید مدیریت است.',
+      referral: {
+        ...result.sale,
+        verification_status: 'pending',
+        customer_phone: result.sale.customer_mobile,
+        sale_amount: result.sale.invoice_amount,
+        invoice_ref: result.sale.invoice_number || null,
+      },
+    });
+  });
+
+  router.get('/referrals/my', authMiddleware, (req: Request, res: Response) => {
+    const user = (req as any).user as User;
+    const referrals = listMyReferrals(user.id);
+    return res.json({ count: referrals.length, referrals });
+  });
+
+  // ============================================================================
+  // 4. MANAGER HIERARCHY (/api/affiliate/manager/team)
+  // ============================================================================
+  router.get('/affiliate/manager/team', authMiddleware, (req: Request, res: Response) => {
+    const user = (req as any).user as User;
+    if (!isManager(user)) {
+      return res.status(403).json({
+        code: 'MANAGER_ROLE_REQUIRED',
+        message: 'دسترسی فقط برای مدیران فروش (سطح ۲) یا ادمین مجاز است.',
+      });
+    }
+    const team = getManagerTeam(user.id);
+    return res.json({ count: team.length, team });
+  });
+
+  router.post('/affiliate/manager/assign', authMiddleware, adminMiddleware, (req: Request, res: Response) => {
+    const agentId = Number(req.body?.agent_id);
+    const managerId = req.body?.manager_id === null || req.body?.manager_id === '' ? null : Number(req.body?.manager_id);
+    if (!Number.isInteger(agentId) || agentId < 1) {
+      return res.status(400).json({ message: 'شناسه نماینده نامعتبر است.' });
+    }
+    if (managerId !== null && (!Number.isInteger(managerId) || managerId < 1)) {
+      return res.status(400).json({ message: 'شناسه مدیر فروش نامعتبر است.' });
+    }
+    const result = assignParentManager(agentId, managerId);
+    if (!result.ok) {
+      return res.status(result.status).json({ code: result.code, message: result.error });
+    }
+    return res.json({ message: 'ساختار سلسله‌مراتبی نماینده بروزرسانی شد.', agent: result.agent });
+  });
+
+  // ============================================================================
+  // 5. ADMIN PANEL (/api/admin/stats, /api/admin/requests, /api/admin/referrals)
+  // ============================================================================
+  router.get('/admin/stats', authMiddleware, adminMiddleware, (_req: Request, res: Response) => {
+    return res.json(getAffiliateAdminStats());
+  });
+
+  router.get('/admin/affiliates', authMiddleware, adminMiddleware, (_req: Request, res: Response) => {
+    const affiliates = listAllAffiliatesForAdmin();
+    return res.json({ count: affiliates.length, affiliates });
+  });
+
+  router.get('/admin/requests', authMiddleware, adminMiddleware, (req: Request, res: Response) => {
+    const type = typeof req.query.type === 'string' ? req.query.type : undefined;
+    const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+    const requests = listAdminRequests({ type, status });
+    return res.json({ count: requests.length, requests });
+  });
+
+  router.patch('/admin/requests/:id/review', authMiddleware, adminMiddleware, async (req: Request, res: Response) => {
+    const admin = (req as any).user as User;
+    const requestId = Number(req.params.id);
+    if (!Number.isInteger(requestId) || requestId < 1) {
+      return res.status(400).json({ message: 'شناسه درخواست نامعتبر است.' });
+    }
+    const decision = req.body?.status;
+    if (decision !== 'approved' && decision !== 'rejected') {
+      return res.status(400).json({ message: 'وضعیت بررسی باید approved یا rejected باشد.' });
+    }
+    const adminNote = req.body?.admin_note ?? req.body?.rejection_reason ?? null;
+    const result = await reviewAffiliateRequest(requestId, admin.id, decision, adminNote);
+    if (!result.ok) {
+      return res.status(result.status).json({ code: result.code, message: result.error });
+    }
+    return res.json({
+      message: decision === 'approved' ? 'درخواست با موفقیت تایید شد.' : 'درخواست رد شد.',
+      request: result.application,
+      user: result.user,
+    });
+  });
+
+  router.get('/admin/referrals', authMiddleware, adminMiddleware, (req: Request, res: Response) => {
+    const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+    const agentId = req.query.agent_id ? Number(req.query.agent_id) : undefined;
+    const referrals = listAdminReferrals({ status, agent_id: agentId });
+    return res.json({ count: referrals.length, referrals });
+  });
+
+  router.patch('/admin/referrals/:id/verify', authMiddleware, adminMiddleware, (req: Request, res: Response) => {
+    const admin = (req as any).user as User;
+    const saleId = Number(req.params.id);
+    if (!Number.isInteger(saleId) || saleId < 1) {
+      return res.status(400).json({ message: 'شناسه رکورد فروش نامعتبر است.' });
+    }
+    const decision = req.body?.status ?? req.body?.verification_status;
+    if (decision !== 'verified' && decision !== 'rejected') {
+      return res.status(400).json({ message: 'وضعیت تایید باید verified یا rejected باشد.' });
+    }
+    const reason = req.body?.rejection_reason ?? req.body?.admin_note ?? null;
+    const result = verifyReferralSale(saleId, admin.id, decision, reason);
+    if (!result.ok) {
+      return res.status(result.status).json({ code: result.code, message: result.error });
+    }
+    return res.json({
+      message: decision === 'verified' ? 'خرید واقعی تایید شد.' : 'رکورد خرید رد شد.',
+      referral: result.sale,
+      agent_verified_customers_count: result.agent_verified_customers_count,
+    });
+  });
+
+  router.post('/admin/referrals/manual', authMiddleware, adminMiddleware, (req: Request, res: Response) => {
+    const admin = (req as any).user as User;
+    const agentId = Number(req.body?.agent_id);
+    if (!Number.isInteger(agentId) || agentId < 1) {
+      return res.status(400).json({ message: 'شناسه نماینده نامعتبر است.' });
+    }
+    const {
+      customer_name,
+      customer_phone,
+      customer_mobile,
+      product_name,
+      sale_amount,
+      invoice_amount,
+      invoice_ref,
+      invoice_number,
+      receipt_url,
+      notes,
+      auto_verify,
+    } = req.body || {};
+
+    const result = createManualAdminSale({
+      agent_id: agentId,
+      customer_name,
+      customer_phone: customer_phone ?? customer_mobile,
+      product_name,
+      invoice_amount: invoice_amount ?? sale_amount ?? 0,
+      invoice_ref: invoice_ref ?? invoice_number ?? null,
+      receipt_url,
+      notes,
+      admin_id: admin.id,
+      auto_verify: auto_verify !== false,
+    });
+
+    if (!result.ok) {
+      return res.status(result.status).json({ code: result.code, message: result.error });
+    }
+    return res.status(201).json({
+      message: 'خرید تاییدشده به‌صورت دستی برای نماینده ثبت شد.',
+      referral: result.sale,
+    });
+  });
+
+  router.post('/admin/referrals/import-csv', authMiddleware, adminMiddleware, (req: Request, res: Response) => {
+    const admin = (req as any).user as User;
+    const csvText = String(req.body?.csv_text || '');
+    const autoVerify = req.body?.auto_verify !== false;
+    if (!csvText.trim()) {
+      return res.status(400).json({ message: 'محتوای CSV خالی است.' });
+    }
+    const summary = importCsvSalesForAdmin(csvText, admin.id, autoVerify);
+    return res.json({
+      message: `ایمپورت انجام شد: ${summary.imported_count} رکورد موفق، ${summary.failed_count} خطا.`,
+      ...summary,
+    });
+  });
+
+  // ============================================================================
+  // 6. ODOO API BRIDGE SETTINGS & WEBHOOK
+  // ============================================================================
+  router.get('/admin/affiliate/odoo', authMiddleware, adminMiddleware, (_req: Request, res: Response) => {
+    return res.json({
+      settings: {
+        min_verified_customers_for_manager: db.affiliateSettings.min_verified_customers_for_manager,
+        odoo_sync_enabled: db.affiliateSettings.odoo_sync_enabled,
+        odoo_base_url: db.affiliateSettings.odoo_base_url,
+        odoo_db: db.affiliateSettings.odoo_db,
+        odoo_api_token_set: Boolean(db.affiliateSettings.odoo_api_token),
+        odoo_webhook_secret_set: Boolean(db.affiliateSettings.odoo_webhook_secret),
+      },
+      status: getOdooAdapterStatus(),
+    });
+  });
+
+  router.patch('/admin/affiliate/odoo', authMiddleware, adminMiddleware, (req: Request, res: Response) => {
+    const body = req.body || {};
+    if (typeof body.min_verified_customers_for_manager === 'number' && body.min_verified_customers_for_manager >= 1) {
+      db.affiliateSettings.min_verified_customers_for_manager = Math.floor(body.min_verified_customers_for_manager);
+    }
+    if (typeof body.odoo_sync_enabled === 'boolean') {
+      db.affiliateSettings.odoo_sync_enabled = body.odoo_sync_enabled;
+    }
+    if (typeof body.odoo_base_url === 'string') {
+      db.affiliateSettings.odoo_base_url = body.odoo_base_url.trim().replace(/\/+$/, '');
+    }
+    if (typeof body.odoo_db === 'string') {
+      db.affiliateSettings.odoo_db = body.odoo_db.trim();
+    }
+    if (typeof body.odoo_api_token === 'string' && body.odoo_api_token.trim()) {
+      db.affiliateSettings.odoo_api_token = body.odoo_api_token.trim();
+    }
+    if (typeof body.odoo_webhook_secret === 'string' && body.odoo_webhook_secret.trim()) {
+      db.affiliateSettings.odoo_webhook_secret = body.odoo_webhook_secret.trim();
+    }
+    db.saveToFile();
+    return res.json({
+      message: 'تنظیمات ماژول نمایندگی و پل ارتباطی Odoo ذخیره شد.',
+      status: getOdooAdapterStatus(),
+    });
+  });
+
+  router.post('/admin/affiliate/odoo/test', authMiddleware, adminMiddleware, async (_req: Request, res: Response) => {
+    const status = await testOdooConnection();
+    return res.json(status);
+  });
+
+  router.post('/affiliate/odoo/webhook', (req: Request, res: Response) => {
+    if (!isOdooSyncActive()) {
+      return res.status(503).json({
+        code: 'ODOO_SYNC_DISABLED',
+        message: 'اتصال به Odoo در حال حاضر غیرفعال است (حالت MVP مستقل).',
+      });
+    }
+    const sig = req.headers['x-odoo-signature'] as string | undefined;
+    const raw = JSON.stringify(req.body || {});
+    if (!verifyOdooWebhookSignature(raw, sig)) {
+      return res.status(401).json({ code: 'INVALID_SIGNATURE', message: 'امضای وب‌هوک نامعتبر است.' });
+    }
+    const { referral_code, customer_name, customer_phone, product_name, invoice_amount, invoice_number, external_odoo_id } =
+      req.body || {};
+    const agent = db.users.find(
+      u => !u.deleted_at && u.referral_code && u.referral_code.toUpperCase() === String(referral_code || '').trim().toUpperCase()
+    );
+    if (!agent) {
+      return res.status(404).json({ code: 'AGENT_NOT_FOUND', message: 'نماینده با این کد معرف یافت نشد.' });
+    }
+    const result = createReferralSale({
+      agent_id: agent.id,
+      customer_name,
+      customer_phone,
+      product_name,
+      invoice_amount: Number(invoice_amount || 0),
+      invoice_ref: invoice_number || null,
+      created_by: agent.id,
+      source: 'odoo',
+      auto_verify: true,
+      external_odoo_id: external_odoo_id ? String(external_odoo_id) : null,
+    });
+    if (!result.ok) {
+      return res.status(result.status).json({ code: result.code, message: result.error });
+    }
+    return res.status(201).json({ ok: true, referral: result.sale });
+  });
+
+  return router;
+}

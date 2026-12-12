@@ -39,6 +39,7 @@ import { AdminOrdersManagement } from './components/Admin/AdminOrdersManagement'
 import { AdminSubscriptionsManagement } from './components/Admin/AdminSubscriptionsManagement';
 import { UserPartnerView } from './components/Partner/UserPartnerView';
 import { AdminPartnersManagement } from './components/Admin/AdminPartnersManagement';
+import { AdminAffiliateConsole } from './components/Admin/AdminAffiliateConsole';
 import { ThemeToggle } from './components/Common/ThemeToggle';
 import { NotificationBell } from './components/Common/NotificationBell';
 import { NotificationsPage } from './components/Notifications/NotificationsPage';
@@ -1435,6 +1436,7 @@ function Shell({ admin = false, tab, setTab, children, name, role }) {
       ['orders', 'خرید و تراکنش‌ها', CreditCard],
       ['subscriptions', 'اشتراک‌ها و آزمایشی', Clock3],
       ['partners', 'مدیریت همکاران', Award],
+      ['affiliate', 'پنل مدیریت نمایندگی', Users],
       ['tickets', 'مدیریت تیکت‌های پشتیبانی', Headphones],
       ['gateways', 'درگاه شاپرک و SMS.ir', MessageSquare],
       ['audit', 'لاگ‌های امنیتی (Audit)', ShieldCheck],
@@ -2371,8 +2373,7 @@ function Admin() {
       currentTab === 'push' || 
       currentTab === 'errors' ||
       currentTab === 'gateways' ||
-      currentTab === 'packages' ||
-      currentTab === 'orders'
+      currentTab === 'affiliate'
     ) {
       setLoading(false);
       setData({});
@@ -2430,6 +2431,8 @@ function Admin() {
         <PushNotificationAdminView token={getAuthToken()} />
       ) : tab === 'errors' ? (
         <ErrorLogsAdminView />
+      ) : tab === 'affiliate' ? (
+        <AdminAffiliateConsole />
       ) : loading ? (
         <Loader />
       ) : !data ? (
@@ -2469,6 +2472,9 @@ function AdminContent({ tab, data, reload }) {
   }
   if (tab === 'partners') {
     return <AdminPartnersManagement />;
+  }
+  if (tab === 'affiliate') {
+    return <AdminAffiliateConsole />;
   }
   return null;
 }
@@ -2582,6 +2588,8 @@ function adminTitle(t) {
     audit: 'لاگ‌های امنیتی و حسابرسی سامانه (Audit Logs)',
     push: 'مدیریت PWA، سرویس‌ورکر و اعلان‌های وب (Web Push)',
     errors: 'مدیریت و ردگیری لاگ‌های خطای محلی سامانه (Error Logs)',
+    partners: 'مدیریت همکاران',
+    affiliate: 'پنل مدیریت نمایندگی',
   })[t] || '';
 }
 
