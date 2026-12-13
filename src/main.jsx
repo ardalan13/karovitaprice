@@ -40,6 +40,8 @@ import { AdminSubscriptionsManagement } from './components/Admin/AdminSubscripti
 import { UserPartnerView } from './components/Partner/UserPartnerView';
 import { AdminPartnersManagement } from './components/Admin/AdminPartnersManagement';
 import { AdminAffiliateConsole } from './components/Admin/AdminAffiliateConsole';
+import { AffiliatePanelView } from './components/Partner/AffiliatePanelView';
+import { AffiliateLoginView } from './components/Partner/AffiliateLoginView';
 import { ThemeToggle } from './components/Common/ThemeToggle';
 import { NotificationBell } from './components/Common/NotificationBell';
 import { NotificationsPage } from './components/Notifications/NotificationsPage';
@@ -2333,10 +2335,10 @@ class ErrorBoundary extends React.Component {
   }
 }
 
-function Admin() {
+function Admin({ initialTab }) {
   const [userRole, setUserRole] = useState(() => getStoredRole());
   const isSupport = userRole === 'support';
-  const [tab, setTab] = useState(() => (getStoredRole() === 'support') ? 'tickets' : 'overview');
+  const [tab, setTab] = useState(() => initialTab || ((getStoredRole() === 'support') ? 'tickets' : 'overview'));
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -2673,6 +2675,36 @@ function AdminGuard({ children }) {
   return children;
 }
 
+function AffiliateGuard({ children }) {
+  const [authed, setAuthed] = useState(() => !!getAuthToken());
+  const nav = useNavigate();
+
+  useEffect(() => {
+    const token = getAuthToken();
+    if (!token) {
+      setAuthed(false);
+      nav('/affiliate/login', { replace: true });
+      return;
+    }
+    // Optionally verify with server
+    api('/affiliate/me')
+      .then(() => setAuthed(true))
+      .catch((err) => {
+        const errMsg = err?.message || '';
+        if (errMsg.includes('401') || errMsg.includes('403') || errMsg.includes('ورود') || errMsg.includes('توکن') || errMsg.includes('احراز')) {
+          clearAuthState();
+          setAuthed(false);
+          nav('/affiliate/login', { replace: true });
+        } else {
+          setAuthed(true); // network error, trust local token
+        }
+      });
+  }, [nav]);
+
+  if (!authed) return null; // Navigate handles redirect
+  return children;
+}
+
 function WorkspaceRoute() {
   const { id } = useParams();
   const nav = useNavigate();
@@ -2746,9 +2778,12 @@ function App() {
         <Route path="/onboarding/company" element={<Guard><Company /></Guard>} />
         <Route path="/plans" element={<Guard><Plans /></Guard>} />
         <Route path="/dashboard" element={<Guard><Dashboard /></Guard>} />
+        <Route path="/affiliate/login" element={<AffiliateLoginView />} />
+        <Route path="/panel/affiliate" element={<AffiliateGuard><AffiliatePanelView /></AffiliateGuard>} />
         <Route path="/notifications" element={<Guard><NotificationsPage /></Guard>} />
         <Route path="/workspace/:id" element={<Guard><WorkspaceRoute /></Guard>} />
         <Route path="/admin" element={<AdminGuard><Admin /></AdminGuard>} />
+        <Route path="/admin/affiliate" element={<AdminGuard><Admin initialTab="affiliate" /></AdminGuard>} />
         <Route path="*" element={<Navigate to="/" />} />
       </Routes>
     </BrowserRouter>
