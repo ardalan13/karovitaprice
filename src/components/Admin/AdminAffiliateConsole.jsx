@@ -14,6 +14,8 @@ import {
   UserPlus,
   AlertCircle,
   BarChart3,
+  IdCard,
+  Eye,
 } from 'lucide-react';
 import { api } from '../../services/api';
 
@@ -568,6 +570,11 @@ export function AdminAffiliateConsole() {
 
 function RequestCard({ r, onApprove, onReject, showEvidence = false }) {
   const u = r.user || {};
+  const [showCard, setShowCard] = useState(false);
+  const [cardError, setCardError] = useState('');
+  const nationalCode = r.national_code || u.national_code || '';
+  const hasCard = Boolean(r.has_national_id_card || u.has_national_id_card);
+  const showIdentity = Boolean(nationalCode || hasCard);
   return (
     <div style={{ ...requestCard, marginBottom: 12 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
@@ -580,6 +587,8 @@ function RequestCard({ r, onApprove, onReject, showEvidence = false }) {
             موبایل: <span dir="ltr">{r.mobile || u.phone || '—'}</span>
             {' | '}شهر: {r.city || '—'}
             {' | '}حوزه فعالیت: {r.activity_field || '—'}
+            <br />
+            {showIdentity ? (<>{' | '}کد ملی: <span dir="ltr">{nationalCode || '—'}</span>{' | '}عکس کارت ملی: {hasCard ? 'ثبت شده' : 'ثبت نشده'}</>) : null}
             <br />
             تاریخ ثبت: {formatDate(r.created_at)}
             {r.description ? <><br />توضیحات متقاضی: {r.description}</> : null}
@@ -599,6 +608,7 @@ function RequestCard({ r, onApprove, onReject, showEvidence = false }) {
           </div>
         </div>
         <div style={{ display: 'flex', gap: 6, alignItems: 'flex-start' }}>
+          {showIdentity ? (<button style={btnGhost} onClick={() => { setShowCard((v) => !v); setCardError(''); }}><Eye size={14} style={{ verticalAlign: 'middle', marginLeft: 4 }} />{showCard ? 'پنهان‌کردن کارت ملی' : 'مشاهده کارت ملی'}</button>) : null}
           <button style={btnSuccessSm} onClick={onApprove}>
             <CheckCircle2 size={14} style={{ verticalAlign: 'middle', marginLeft: 4 }} />
             تایید
@@ -606,6 +616,7 @@ function RequestCard({ r, onApprove, onReject, showEvidence = false }) {
           <button style={btnDangerSm} onClick={onReject}>رد با دلیل</button>
         </div>
       </div>
+      {showIdentity && showCard ? (<div style={nationalIdPreviewWrap}><div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, color: '#1e293b', fontSize: 13.5 }}><IdCard size={18} color="#0284c7" /><span>عکس کارت ملی متقاضی</span><span style={{ fontWeight: 400, color: '#64748b', fontSize: 12.5 }}>کد ملی تایپی: <span dir="ltr">{nationalCode || '—'}</span></span></div>{hasCard ? (<img src={`/api/admin/requests/${r.id}/national-id-card`} alt="عکس کارت ملی متقاضی" style={nationalIdPreviewImg} onError={() => setCardError('بارگذاری عکس کارت ملی انجام نشد.')} />) : (<div style={{ marginTop: 10, fontSize: 13, color: '#991b1b' }}>عکس کارت ملی برای این درخواست ثبت نشده است.</div>)}{cardError ? <div style={{ marginTop: 8, fontSize: 13, color: '#991b1b' }}>{cardError}</div> : null}</div>) : null}
     </div>
   );
 }
@@ -665,6 +676,9 @@ const requestCard = {
   padding: '14px 16px',
   background: '#fafafa',
 };
+
+const nationalIdPreviewWrap = { marginTop: 10, border: '1px solid #e2e8f0', borderRadius: 12, padding: 12, background: '#ffffff' };
+const nationalIdPreviewImg = { display: 'block', maxWidth: '100%', maxHeight: 420, width: 'auto', height: 'auto', margin: '10px auto 0', borderRadius: 8, border: '1px solid #e2e8f0', objectFit: 'contain', background: '#f8fafc' };
 
 const badgeStyle = {
   display: 'inline-flex',

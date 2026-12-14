@@ -1,5 +1,5 @@
 import { db, AffiliateApplication, AffiliateApplicationType } from '../db';
-import { getEffectiveAffiliateRole } from './authService';
+import { getEffectiveAffiliateRole, normalizeIranMobile, normalizeNationalCode, isValidIranianNationalCode } from './authService';
 import { countDistinctVerifiedCustomers, getDistinctVerifiedSalesForAgent } from './salesService';
 
 export function mapTypeToApi(type: AffiliateApplicationType): 'BECOME_AGENT' | 'UPGRADE_TO_MANAGER' {
@@ -14,9 +14,27 @@ export interface SubmitAgentRequestInput {
   user_id: number;
   full_name?: string | null;
   phone?: string | null;
+  email?: string | null;
+  national_code?: string | null;
+  national_id_card?: { mime: string; path: string } | null;
   city: string;
   activity_field: string;
   description?: string | null;
+}
+
+export function getAgentApplicationPrefill(userId: number) {
+  const user = db.getUserById(userId);
+  if (!user) return null;
+  return {
+    full_name: [user.first_name, user.last_name].filter(Boolean).join(' ') || user.name || '',
+    phone: user.mobile || '',
+    mobile: user.mobile || '',
+    email: user.email || '',
+    national_code: user.national_code || '',
+    city: user.affiliate_city || '',
+    activity_field: user.affiliate_activity || '',
+    has_national_id_card: Boolean(user.national_id_card_path),
+  };
 }
 
 /**
@@ -56,7 +74,7 @@ export function submitAgentRequest(
   const activityField = String(input.activity_field || '').trim();
   const description = input.description ? String(input.description).trim() : null;
   const fullName = String(input.full_name || [user.first_name, user.last_name].filter(Boolean).join(' ') || user.name || '').trim();
-  const phone = String(input.phone || user.mobile || '').trim();
+  const phone = normalizeIranMobile(input.phone || user.mobile || '');
 
   if (fullName.length < 2) {
     return { ok: false, status: 400, code: 'INVALID_FULL_NAME', error: 'نام و نام خانوادگی الزامی است.' };
@@ -68,6 +86,22 @@ export function submitAgentRequest(
     return { ok: false, status: 400, code: 'INVALID_ACTIVITY_FIELD', error: 'حوزه فعالیت الزامی است.' };
   }
 
+  const email = input.email ? String(input.email).trim().toLowerCase() : (user.email || null);
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { ok: false, status: 400, code: 'INVALID_EMAIL', error: 'ایمیل واردشده معتبر نیست.' };
+  }
+  if (phone && !/^09\d{9}$/.test(phone)) {
+    return { ok: false, status: 400, code: 'INVALID_PHONE', error: 'شماره موبایل معتبر (09XXXXXXXXX) وارد کنید.' };
+  }
+
+  const nationalCode = normalizeNationalCode(input.national_code ?? user.national_code ?? undefined);
+  if (!isValidIranianNationalCode(nationalCode)) {
+    return { ok: false, status: 400, code: 'INVALID_NATIONAL_CODE', error: 'کد ملی معتبر ۱۰ رقمی وارد کنید.' };
+  }
+  if (!input.national_id_card?.path) {
+    return { ok: false, status: 400, code: 'NATIONAL_ID_CARD_REQUIRED', error: 'آپلود عکس کارت ملی الزامی است.' };
+  }
+
   const now = new Date().toISOString();
   const app: AffiliateApplication = {
     id: db.allocateAffiliateApplicationId(),
@@ -76,6 +110,10 @@ export function submitAgentRequest(
     status: 'pending',
     full_name: fullName,
     mobile: phone,
+    email,
+    national_code: nationalCode,
+    national_id_card_mime: input.national_id_card.mime,
+    has_national_id_card: true,
     city,
     activity_field: activityField,
     description,
@@ -84,13 +122,17 @@ export function submitAgentRequest(
   };
 
   // بروزرسانی اطلاعات تکمیلی روی کاربر و تغییر وضعیت به pending_agent
-  if (!user.first_name && fullName) {
+  if (fullName) {
     const parts = fullName.split(/\s+/);
     user.first_name = parts[0] || fullName;
     user.last_name = parts.slice(1).join(' ') || user.last_name;
     user.name = fullName;
   }
   user.affiliate_role = 'pending_agent';
+  user.email = email;
+  user.national_code = nationalCode;
+  user.national_id_card_path = input.national_id_card!.path;
+  user.national_id_card_mime = input.national_id_card!.mime;
   user.affiliate_city = city;
   user.affiliate_activity = activityField;
   user.updated_at = now;
