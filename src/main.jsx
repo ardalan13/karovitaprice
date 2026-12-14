@@ -39,6 +39,9 @@ import { AdminOrdersManagement } from './components/Admin/AdminOrdersManagement'
 import { AdminSubscriptionsManagement } from './components/Admin/AdminSubscriptionsManagement';
 import { UserPartnerView } from './components/Partner/UserPartnerView';
 import { AdminPartnersManagement } from './components/Admin/AdminPartnersManagement';
+import { AdminAffiliateConsole } from './components/Admin/AdminAffiliateConsole';
+import { AffiliatePanelView } from './components/Partner/AffiliatePanelView';
+import { AffiliateLoginView } from './components/Partner/AffiliateLoginView';
 import { ThemeToggle } from './components/Common/ThemeToggle';
 import { NotificationBell } from './components/Common/NotificationBell';
 import { NotificationsPage } from './components/Notifications/NotificationsPage';
@@ -1435,6 +1438,7 @@ function Shell({ admin = false, tab, setTab, children, name, role }) {
       ['orders', 'خرید و تراکنش‌ها', CreditCard],
       ['subscriptions', 'اشتراک‌ها و آزمایشی', Clock3],
       ['partners', 'مدیریت همکاران', Award],
+      ['affiliate', 'پنل مدیریت نمایندگی', Users],
       ['tickets', 'مدیریت تیکت‌های پشتیبانی', Headphones],
       ['gateways', 'درگاه شاپرک و SMS.ir', MessageSquare],
       ['audit', 'لاگ‌های امنیتی (Audit)', ShieldCheck],
@@ -2331,10 +2335,10 @@ class ErrorBoundary extends React.Component {
   }
 }
 
-function Admin() {
+function Admin({ initialTab }) {
   const [userRole, setUserRole] = useState(() => getStoredRole());
   const isSupport = userRole === 'support';
-  const [tab, setTab] = useState(() => (getStoredRole() === 'support') ? 'tickets' : 'overview');
+  const [tab, setTab] = useState(() => initialTab || ((getStoredRole() === 'support') ? 'tickets' : 'overview'));
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -2371,8 +2375,7 @@ function Admin() {
       currentTab === 'push' || 
       currentTab === 'errors' ||
       currentTab === 'gateways' ||
-      currentTab === 'packages' ||
-      currentTab === 'orders'
+      currentTab === 'affiliate'
     ) {
       setLoading(false);
       setData({});
@@ -2430,6 +2433,8 @@ function Admin() {
         <PushNotificationAdminView token={getAuthToken()} />
       ) : tab === 'errors' ? (
         <ErrorLogsAdminView />
+      ) : tab === 'affiliate' ? (
+        <AdminAffiliateConsole />
       ) : loading ? (
         <Loader />
       ) : !data ? (
@@ -2469,6 +2474,9 @@ function AdminContent({ tab, data, reload }) {
   }
   if (tab === 'partners') {
     return <AdminPartnersManagement />;
+  }
+  if (tab === 'affiliate') {
+    return <AdminAffiliateConsole />;
   }
   return null;
 }
@@ -2582,6 +2590,8 @@ function adminTitle(t) {
     audit: 'لاگ‌های امنیتی و حسابرسی سامانه (Audit Logs)',
     push: 'مدیریت PWA، سرویس‌ورکر و اعلان‌های وب (Web Push)',
     errors: 'مدیریت و ردگیری لاگ‌های خطای محلی سامانه (Error Logs)',
+    partners: 'مدیریت همکاران',
+    affiliate: 'پنل مدیریت نمایندگی',
   })[t] || '';
 }
 
@@ -2665,6 +2675,36 @@ function AdminGuard({ children }) {
   return children;
 }
 
+function AffiliateGuard({ children }) {
+  const [authed, setAuthed] = useState(() => !!getAuthToken());
+  const nav = useNavigate();
+
+  useEffect(() => {
+    const token = getAuthToken();
+    if (!token) {
+      setAuthed(false);
+      nav('/affiliate/login', { replace: true });
+      return;
+    }
+    // Verify session with real affiliate dashboard endpoint
+    api('/me/dashboard')
+      .then(() => setAuthed(true))
+      .catch((err) => {
+        const errMsg = err?.message || '';
+        if (errMsg.includes('401') || errMsg.includes('403') || errMsg.includes('ورود') || errMsg.includes('توکن') || errMsg.includes('احراز')) {
+          clearAuthState();
+          setAuthed(false);
+          nav('/affiliate/login', { replace: true });
+        } else {
+          setAuthed(true); // network error, trust local token
+        }
+      });
+  }, [nav]);
+
+  if (!authed) return null; // Navigate handles redirect
+  return children;
+}
+
 function WorkspaceRoute() {
   const { id } = useParams();
   const nav = useNavigate();
@@ -2738,9 +2778,12 @@ function App() {
         <Route path="/onboarding/company" element={<Guard><Company /></Guard>} />
         <Route path="/plans" element={<Guard><Plans /></Guard>} />
         <Route path="/dashboard" element={<Guard><Dashboard /></Guard>} />
+        <Route path="/affiliate/login" element={<AffiliateLoginView />} />
+        <Route path="/panel/affiliate" element={<AffiliateGuard><AffiliatePanelView /></AffiliateGuard>} />
         <Route path="/notifications" element={<Guard><NotificationsPage /></Guard>} />
         <Route path="/workspace/:id" element={<Guard><WorkspaceRoute /></Guard>} />
         <Route path="/admin" element={<AdminGuard><Admin /></AdminGuard>} />
+        <Route path="/admin/affiliate" element={<AdminGuard><Admin initialTab="affiliate" /></AdminGuard>} />
         <Route path="*" element={<Navigate to="/" />} />
       </Routes>
     </BrowserRouter>

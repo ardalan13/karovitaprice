@@ -1,0 +1,236 @@
+import { db, AffiliateApplication, AffiliateApplicationType } from '../db';
+import { getEffectiveAffiliateRole } from './authService';
+import { countDistinctVerifiedCustomers, getDistinctVerifiedSalesForAgent } from './salesService';
+
+export function mapTypeToApi(type: AffiliateApplicationType): 'BECOME_AGENT' | 'UPGRADE_TO_MANAGER' {
+  return type === 'agent_request' ? 'BECOME_AGENT' : 'UPGRADE_TO_MANAGER';
+}
+
+export function getMinVerifiedRequired(): number {
+  return Math.max(1, Number(db.affiliateSettings?.min_verified_customers_for_manager || 3));
+}
+
+export interface SubmitAgentRequestInput {
+  user_id: number;
+  full_name?: string | null;
+  phone?: string | null;
+  city: string;
+  activity_field: string;
+  description?: string | null;
+}
+
+/**
+ * گام ۱ چرخه: ارسال درخواست نمایندگی توسط کاربر عادی (user -> pending_agent)
+ */
+export function submitAgentRequest(
+  input: SubmitAgentRequestInput
+): { ok: true; application: AffiliateApplication } | { ok: false; status: number; code: string; error: string } {
+  const user = db.getUserById(input.user_id);
+  if (!user || user.deleted_at) {
+    return { ok: false, status: 404, code: 'USER_NOT_FOUND', error: 'کاربر یافت نشد.' };
+  }
+
+  const effectiveRole = getEffectiveAffiliateRole(user);
+  if (effectiveRole === 'agent' || effectiveRole === 'manager' || effectiveRole === 'admin') {
+    return {
+      ok: false,
+      status: 409,
+      code: 'ALREADY_AFFILIATE',
+      error: 'شما هم‌اکنون دارای سطح نمایندگی یا مدیریت هستید.',
+    };
+  }
+
+  const existingPending = db.affiliateApplications.find(
+    a => a.user_id === user.id && a.type === 'agent_request' && a.status === 'pending'
+  );
+  if (existingPending) {
+    return {
+      ok: false,
+      status: 409,
+      code: 'PENDING_AGENT_REQUEST_EXISTS',
+      error: 'شما هم‌اکنون یک درخواست نمایندگی در انتظار بررسی دارید.',
+    };
+  }
+
+  const city = String(input.city || '').trim();
+  const activityField = String(input.activity_field || '').trim();
+  const description = input.description ? String(input.description).trim() : null;
+  const fullName = String(input.full_name || [user.first_name, user.last_name].filter(Boolean).join(' ') || user.name || '').trim();
+  const phone = String(input.phone || user.mobile || '').trim();
+
+  if (fullName.length < 2) {
+    return { ok: false, status: 400, code: 'INVALID_FULL_NAME', error: 'نام و نام خانوادگی الزامی است.' };
+  }
+  if (city.length < 2) {
+    return { ok: false, status: 400, code: 'INVALID_CITY', error: 'نام شهر الزامی است.' };
+  }
+  if (activityField.length < 2) {
+    return { ok: false, status: 400, code: 'INVALID_ACTIVITY_FIELD', error: 'حوزه فعالیت الزامی است.' };
+  }
+
+  const now = new Date().toISOString();
+  const app: AffiliateApplication = {
+    id: db.allocateAffiliateApplicationId(),
+    user_id: user.id,
+    type: 'agent_request',
+    status: 'pending',
+    full_name: fullName,
+    mobile: phone,
+    city,
+    activity_field: activityField,
+    description,
+    created_at: now,
+    updated_at: now,
+  };
+
+  // بروزرسانی اطلاعات تکمیلی روی کاربر و تغییر وضعیت به pending_agent
+  if (!user.first_name && fullName) {
+    const parts = fullName.split(/\s+/);
+    user.first_name = parts[0] || fullName;
+    user.last_name = parts.slice(1).join(' ') || user.last_name;
+    user.name = fullName;
+  }
+  user.affiliate_role = 'pending_agent';
+  user.affiliate_city = city;
+  user.affiliate_activity = activityField;
+  user.updated_at = now;
+
+  db.affiliateApplications.push(app);
+  db.saveToFile();
+  return { ok: true, application: app };
+}
+
+/**
+ * گام ۴ و ۵ چرخه: ارسال درخواست ارتقا به مدیر فروش توسط نماینده سطح ۱
+ * گارد سمت سرور: حداقل ۳ مشتری مجزا با خرید واقعی تاییدشده (verified) -> در غیر این صورت 403 Forbidden
+ */
+export function submitManagerUpgradeRequest(
+  userId: number,
+  userNote?: string | null
+): { ok: true; application: AffiliateApplication } | { ok: false; status: number; code: string; error: string } {
+  const user = db.getUserById(userId);
+  if (!user || user.deleted_at) {
+    return { ok: false, status: 404, code: 'USER_NOT_FOUND', error: 'کاربر یافت نشد.' };
+  }
+
+  const effectiveRole = getEffectiveAffiliateRole(user);
+  if (effectiveRole === 'manager' || effectiveRole === 'admin') {
+    return { ok: false, status: 409, code: 'ALREADY_MANAGER', error: 'شما هم‌اکنون در سطح مدیر فروش هستید.' };
+  }
+  if (effectiveRole !== 'agent') {
+    return {
+      ok: false,
+      status: 403,
+      code: 'AGENT_ROLE_REQUIRED',
+      error: 'تنها نمایندگان تاییدشده (سطح ۱) مجاز به ثبت درخواست ارتقا به مدیر فروش هستند.',
+    };
+  }
+
+  const existingPending = db.affiliateApplications.find(
+    a => a.user_id === user.id && a.type === 'manager_upgrade' && a.status === 'pending'
+  );
+  if (existingPending) {
+    return {
+      ok: false,
+      status: 409,
+      code: 'PENDING_MANAGER_REQUEST_EXISTS',
+      error: 'درخواست ارتقا به مدیر فروش شما هم‌اکنون در انتظار بررسی ادمین است.',
+    };
+  }
+
+  const requiredCount = getMinVerifiedRequired();
+  const distinctVerifiedSales = getDistinctVerifiedSalesForAgent(user.id);
+  if (distinctVerifiedSales.length < requiredCount) {
+    return {
+      ok: false,
+      status: 403,
+      code: 'INSUFFICIENT_VERIFIED_CUSTOMERS',
+      error: `برای ارتقا به مدیر فروش حداقل ${requiredCount} مشتری مجزا با خرید واقعی تاییدشده نیاز است (تعداد فعلی شما: ${distinctVerifiedSales.length}).`,
+    };
+  }
+
+  const evidenceSales = distinctVerifiedSales.slice(0, requiredCount);
+  const snapshot = evidenceSales.map(s => ({
+    sale_id: s.id,
+    customer_name: s.customer_name,
+    customer_phone: s.customer_mobile,
+    product_name: s.product_name,
+    invoice_amount: s.invoice_amount,
+    invoice_ref: s.invoice_number || null,
+    verified_at: s.verified_at || null,
+  }));
+
+  const now = new Date().toISOString();
+  const app: AffiliateApplication = {
+    id: db.allocateAffiliateApplicationId(),
+    user_id: user.id,
+    type: 'manager_upgrade',
+    status: 'pending',
+    full_name: [user.first_name, user.last_name].filter(Boolean).join(' ') || user.name || user.mobile,
+    mobile: user.mobile,
+    city: user.affiliate_city || null,
+    activity_field: user.affiliate_activity || null,
+    description: userNote ? String(userNote).trim() : null,
+    evidence_sale_ids: evidenceSales.map(s => s.id),
+    qualification_snapshot: snapshot,
+    verified_customers_count_at_apply: distinctVerifiedSales.length,
+    created_at: now,
+    updated_at: now,
+  };
+
+  db.affiliateApplications.push(app);
+  db.saveToFile();
+  return { ok: true, application: app };
+}
+
+export function listMyApplications(userId: number) {
+  return db.affiliateApplications
+    .filter(a => a.user_id === userId)
+    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+    .map(a => ({
+      ...a,
+      request_type: mapTypeToApi(a.type),
+      user_note: a.description || null,
+      admin_note: a.rejection_reason || null,
+    }));
+}
+
+export function getAffiliateDashboardSummary(userId: number) {
+  const user = db.getUserById(userId);
+  if (!user) return null;
+
+  const effectiveRole = getEffectiveAffiliateRole(user);
+  const mySales = db.affiliateSales.filter(s => s.agent_id === userId);
+  const verifiedCustomersCount = countDistinctVerifiedCustomers(userId);
+  const requiredForManager = getMinVerifiedRequired();
+  const myApplications = listMyApplications(userId);
+  const openAgentRequest = myApplications.find(a => a.type === 'agent_request' && a.status === 'pending') || null;
+  const openManagerRequest = myApplications.find(a => a.type === 'manager_upgrade' && a.status === 'pending') || null;
+
+  const eligibleForManagerUpgrade =
+    effectiveRole === 'agent' &&
+    verifiedCustomersCount >= requiredForManager &&
+    !openManagerRequest;
+
+  return {
+    effective_role: effectiveRole,
+    affiliate_role: user.affiliate_role || 'user',
+    referral_code: user.referral_code || null,
+    parent_manager_id: user.parent_manager_id || null,
+    progress: {
+      total_referrals: mySales.length,
+      pending_referrals: mySales.filter(s => s.status === 'pending_verification').length,
+      verified_referrals: mySales.filter(s => s.status === 'verified').length,
+      rejected_referrals: mySales.filter(s => s.status === 'rejected').length,
+      verified_customers_count: verifiedCustomersCount,
+      required_for_manager: requiredForManager,
+      remaining_for_manager: Math.max(0, requiredForManager - verifiedCustomersCount),
+      eligible_for_manager_upgrade: eligibleForManagerUpgrade,
+    },
+    open_requests: {
+      agent_request: openAgentRequest,
+      manager_upgrade: openManagerRequest,
+    },
+    recent_applications: myApplications.slice(0, 5),
+  };
+}

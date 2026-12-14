@@ -70,6 +70,7 @@ import {
   referralUserRow,
   listColleagues, getColleagueDetails,
 } from './referralService';
+import { createAffiliateRouter } from './affiliate/routes';
 
 const JWT_SECRET = process.env.APP_KEY || 'secret_key_owj_abri_123';
 const router = Router();
@@ -5517,5 +5518,8 @@ router.get('/admin/partners/:id/details', authMiddleware, adminMiddleware, (req:
   }
   return res.json(details);
 });
+
+// ماژول پلتفرم نمایندگی کارویتا (Affiliate & Reseller MVP + Odoo API Bridge)
+router.use(createAffiliateRouter(authMiddleware, adminMiddleware, JWT_SECRET));
 
 export default router;
