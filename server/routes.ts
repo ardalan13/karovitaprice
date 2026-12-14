@@ -70,6 +70,9 @@ import {
   referralUserRow,
   listColleagues, getColleagueDetails,
 } from './referralService';
+import { createAffiliateRouter } from './affiliate/routes';
+import { getEffectiveAffiliateRole } from './affiliate/authService';
+import { getAffiliateDashboardSummary } from './affiliate/applicationService';
 
 const JWT_SECRET = process.env.APP_KEY || 'secret_key_owj_abri_123';
 const router = Router();
@@ -1437,6 +1440,9 @@ router.get('/dashboard', authMiddleware, (req: Request, res: Response) => {
       job_title: user.job_title,
       national_code: user.national_code || null,
       role: user.role,
+      affiliate_role: user.affiliate_role || 'user',
+      effective_affiliate_role: getEffectiveAffiliateRole(user),
+      affiliate_summary: getAffiliateDashboardSummary(user.id),
       can_renew_early: Boolean(user.can_renew_early),
       company_name: company?.name || null,
       industry: company?.industry || null,
@@ -5469,6 +5475,7 @@ router.get('/partner/me', authMiddleware, (req: Request, res: Response) => {
   return res.json({
     ...getReferralSummary(user.id),
     referred_by: user.referredBy ?? null,
+    affiliate_summary: getAffiliateDashboardSummary(user.id),
   });
 });
 
@@ -5517,5 +5524,8 @@ router.get('/admin/partners/:id/details', authMiddleware, adminMiddleware, (req:
   }
   return res.json(details);
 });
+
+// ماژول پلتفرم نمایندگی کارویتا (Affiliate & Reseller MVP + Odoo API Bridge)
+router.use(createAffiliateRouter(authMiddleware, adminMiddleware, JWT_SECRET));
 
 export default router;

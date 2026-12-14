@@ -22,6 +22,13 @@ export interface User {
   referredBy?: number | null;
   // کد معرف اختصاصی هر کاربر (برای همه کاربران ساخته می‌شود)
   referral_code?: string | null;
+  // فیلدهای ماژول نمایندگی و فروش (Affiliate & Reseller MVP)
+  affiliate_role?: 'user' | 'pending_agent' | 'agent' | 'manager' | null;
+  parent_manager_id?: number | null;
+  affiliate_city?: string | null;
+  affiliate_activity?: string | null;
+  affiliate_approved_at?: string | null;
+  password_hash?: string | null;
   created_at: string;
   updated_at: string;
   deleted_at?: string | null;
@@ -406,6 +413,74 @@ export type NotificationInput = {
   created_at?: string;
 };
 
+// ============================================================================
+// AFFILIATE & RESELLER MODULE TYPES (v1.0 MVP + Odoo API Bridge Ready)
+// ============================================================================
+export type AffiliateRole = 'user' | 'pending_agent' | 'agent' | 'manager';
+export type AffiliateApplicationType = 'agent_request' | 'manager_upgrade';
+export type AffiliateApplicationStatus = 'pending' | 'approved' | 'rejected';
+
+export interface AffiliateApplication {
+  id: number;
+  user_id: number;
+  type: AffiliateApplicationType;
+  status: AffiliateApplicationStatus;
+  full_name?: string | null;
+  mobile?: string | null;
+  city?: string | null;
+  activity_field?: string | null;
+  description?: string | null;
+  evidence_sale_ids?: number[];
+  qualification_snapshot?: Array<{
+    sale_id: number;
+    customer_name: string;
+    customer_phone: string;
+    product_name: string;
+    invoice_amount: number;
+    invoice_ref?: string | null;
+    verified_at?: string | null;
+  }> | null;
+  verified_customers_count_at_apply?: number;
+  reviewed_by?: number | null;
+  reviewed_at?: string | null;
+  rejection_reason?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export type AffiliateSaleStatus = 'pending_verification' | 'verified' | 'rejected';
+export type AffiliateSaleSource = 'manual' | 'csv' | 'odoo';
+
+export interface AffiliateSaleRecord {
+  id: number;
+  agent_id: number;
+  customer_name: string;
+  customer_mobile: string;
+  product_name: string;
+  invoice_amount: number;
+  invoice_number?: string | null;
+  receipt_url?: string | null;
+  notes?: string | null;
+  status: AffiliateSaleStatus;
+  source: AffiliateSaleSource;
+  external_odoo_id?: string | null;
+  verified_by?: number | null;
+  verified_at?: string | null;
+  rejection_reason?: string | null;
+  created_by: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AffiliateSettings {
+  min_verified_customers_for_manager: number;
+  odoo_sync_enabled: boolean;
+  odoo_base_url: string;
+  odoo_db: string;
+  odoo_api_token?: string | null;
+  odoo_webhook_secret?: string | null;
+}
+
 const DB_FILE_PATH = path.join(process.cwd(), 'data', 'db.json');
 
 class Database {
@@ -419,9 +494,29 @@ class Database {
   private nextAuditLogId = 5001;
   private nextPushSubId = 1;
   private nextNotificationId = 1;
+  private nextAffiliateAppId = 1;
+  private nextAffiliateSaleId = 1;
 
   public pushSubscriptions: PushSubscriptionItem[] = [];
   public notifications: NotificationItem[] = [];
+  public affiliateApplications: AffiliateApplication[] = [];
+  public affiliateSales: AffiliateSaleRecord[] = [];
+  public affiliateSettings: AffiliateSettings = {
+    min_verified_customers_for_manager: 3,
+    odoo_sync_enabled: false,
+    odoo_base_url: (process.env.ODOO_URL || '').replace(/\/+$/, ''),
+    odoo_db: process.env.ODOO_DB || '',
+    odoo_api_token: process.env.ODOO_AFFILIATE_API_TOKEN || null,
+    odoo_webhook_secret: process.env.ODOO_AFFILIATE_WEBHOOK_SECRET || null,
+  };
+
+  public allocateAffiliateApplicationId(): number {
+    return this.nextAffiliateAppId++;
+  }
+
+  public allocateAffiliateSaleId(): number {
+    return this.nextAffiliateSaleId++;
+  }
 
   public users: User[] = [
     {
@@ -688,6 +783,8 @@ class Database {
         nextAuditLogId: this.nextAuditLogId,
         nextPushSubId: this.nextPushSubId,
         nextNotificationId: this.nextNotificationId,
+        nextAffiliateAppId: this.nextAffiliateAppId,
+        nextAffiliateSaleId: this.nextAffiliateSaleId,
         users: this.users,
         companies: this.companies,
         packages: this.packages,
@@ -711,6 +808,9 @@ class Database {
         gatewaySettings: this.gatewaySettings,
         pwaSettings: this.pwaSettings,
         smsLogs: this.smsLogs,
+        affiliateApplications: this.affiliateApplications,
+        affiliateSales: this.affiliateSales,
+        affiliateSettings: this.affiliateSettings,
       };
       fs.writeFileSync(DB_FILE_PATH, JSON.stringify(data, null, 2), 'utf-8');
     } catch (err) {
@@ -806,6 +906,15 @@ class Database {
             this.pwaSettings = { ...this.pwaSettings, ...data.pwaSettings };
           }
           if (data.smsLogs && Array.isArray(data.smsLogs)) this.smsLogs = data.smsLogs;
+          if (data.affiliateApplications && Array.isArray(data.affiliateApplications)) {
+            this.affiliateApplications = data.affiliateApplications;
+          }
+          if (data.affiliateSales && Array.isArray(data.affiliateSales)) {
+            this.affiliateSales = data.affiliateSales;
+          }
+          if (data.affiliateSettings) {
+            this.affiliateSettings = { ...this.affiliateSettings, ...data.affiliateSettings };
+          }
           // مهاجرت یک‌باره: کد معرفِ نمایندگان قدیمی روی خود کاربر منتقل می‌شود و
           // رکوردهای نمایندگی/پورسانت/تسویه دیگر بارگذاری نمی‌شوند (در اولین save از فایل حذف می‌شوند).
           if (Array.isArray((data as any).partners) && (data as any).partners.length > 0) {
@@ -837,6 +946,16 @@ class Database {
             this.nextNotificationId = data.nextNotificationId;
           } else if (this.notifications.length > 0) {
             this.nextNotificationId = Math.max(...this.notifications.map(n => Number(n.id) || 0)) + 1;
+          }
+          if (data.nextAffiliateAppId) {
+            this.nextAffiliateAppId = data.nextAffiliateAppId;
+          } else if (this.affiliateApplications.length > 0) {
+            this.nextAffiliateAppId = Math.max(...this.affiliateApplications.map(a => Number(a.id) || 0)) + 1;
+          }
+          if (data.nextAffiliateSaleId) {
+            this.nextAffiliateSaleId = data.nextAffiliateSaleId;
+          } else if (this.affiliateSales.length > 0) {
+            this.nextAffiliateSaleId = Math.max(...this.affiliateSales.map(s => Number(s.id) || 0)) + 1;
           }
           return;
         }

@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useRef, Component } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Routes, Route, Navigate, useNavigate, useParams, useSearchParams, useLocation, Link } from 'react-router-dom';
-import { LayoutDashboard, Users, Package, Receipt, User, LogOut, Building2, Clock3, CreditCard, CheckCircle2, ArrowLeft, ArrowRight, Menu, X, Settings, Edit3, Save, ShieldCheck, Lock, Phone, RotateCw, AlertCircle, AlertTriangle, Headphones, Plus, Eye, LogIn, ExternalLink, FileText, BellRing, Bug, MessageSquare, Sparkles, ShoppingCart, Award } from 'lucide-react';
+import { LayoutDashboard, Users, Package, Receipt, User, LogOut, Building2, Clock3, CreditCard, CheckCircle2, ArrowLeft, ArrowRight, Menu, X, Settings, Edit3, Save, ShieldCheck, Lock, Phone, RotateCw, AlertCircle, AlertTriangle, Headphones, Plus, Eye, LogIn, ExternalLink, FileText, BellRing, Bug, MessageSquare, Sparkles, ShoppingCart, Award, Crown, Network } from 'lucide-react';
 import { api } from './services/api';
 import { initClientLogger, logError } from './services/logger';
 import { initPerformanceMonitoring } from './services/vitals';
@@ -39,6 +39,9 @@ import { AdminOrdersManagement } from './components/Admin/AdminOrdersManagement'
 import { AdminSubscriptionsManagement } from './components/Admin/AdminSubscriptionsManagement';
 import { UserPartnerView } from './components/Partner/UserPartnerView';
 import { AdminPartnersManagement } from './components/Admin/AdminPartnersManagement';
+import { AdminAffiliateConsole } from './components/Admin/AdminAffiliateConsole';
+import { AffiliatePanelView } from './components/Partner/AffiliatePanelView';
+import { ManagerTeamView } from './components/Partner/ManagerTeamView';
 import { ThemeToggle } from './components/Common/ThemeToggle';
 import { NotificationBell } from './components/Common/NotificationBell';
 import { NotificationsPage } from './components/Notifications/NotificationsPage';
@@ -1377,7 +1380,7 @@ const userNav = [
   ['profile', 'تنظیمات حساب', Settings],
 ];
 
-function Shell({ admin = false, tab, setTab, children, name, role }) {
+function Shell({ admin = false, tab, setTab, children, name, role, affiliateRole }) {
   const [open, setOpen] = useState(false);
   const [badgeCount, setBadgeCount] = useState(0);
   const [pendingPaymentsCount, setPendingPaymentsCount] = useState(0);
@@ -1421,6 +1424,9 @@ function Shell({ admin = false, tab, setTab, children, name, role }) {
 
   const userRole = role || getStoredRole();
   const isSupport = userRole === 'support';
+  const affRole = !admin ? (affiliateRole || 'user') : 'user';
+  const isAgentPlus = affRole === 'agent' || affRole === 'manager';
+  const isManagerPlus = affRole === 'manager';
 
   const nav = admin ? (
     isSupport ? [
@@ -1435,6 +1441,7 @@ function Shell({ admin = false, tab, setTab, children, name, role }) {
       ['orders', 'خرید و تراکنش‌ها', CreditCard],
       ['subscriptions', 'اشتراک‌ها و آزمایشی', Clock3],
       ['partners', 'مدیریت همکاران', Award],
+      ['affiliate', 'پنل مدیریت نمایندگی', Users],
       ['tickets', 'مدیریت تیکت‌های پشتیبانی', Headphones],
       ['gateways', 'درگاه شاپرک و SMS.ir', MessageSquare],
       ['audit', 'لاگ‌های امنیتی (Audit)', ShieldCheck],
@@ -1447,8 +1454,15 @@ function Shell({ admin = false, tab, setTab, children, name, role }) {
       ['payments', 'پرداخت‌ها', Receipt],
       ['support', 'مدیریت تیکت‌های پشتیبانی', Headphones],
       ['partners', 'همکاری و کسب درآمد', Award],
+      ...(isAgentPlus ? [['affiliate', 'پنل نمایندگی', Users]] : []),
+      ...(isManagerPlus ? [['affiliate-team', 'تیم فروش من', Network]] : []),
       ['profile', 'تنظیمات حساب', Settings],
-    ] : userNav
+    ] : [
+      ...userNav.slice(0, 3),
+      ...(isAgentPlus ? [['affiliate', 'پنل نمایندگی', Users]] : []),
+      ...(isManagerPlus ? [['affiliate-team', 'تیم فروش من', Network]] : []),
+      ...userNav.slice(3),
+    ]
   );
 
   return (
@@ -1525,7 +1539,10 @@ function Dashboard() {
   const [d, setD] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [tab, setTab] = useState('overview');
+  const [tab, setTab] = useState(() => {
+    const t = new URLSearchParams(window.location.search).get('tab');
+    return ['affiliate', 'affiliate-team'].includes(t) ? t : 'overview';
+  });
   const [selectedSubForDetails, setSelectedSubForDetails] = useState(null);
   const [pendingCount, setPendingCount] = useState(0);
 
@@ -1744,6 +1761,7 @@ function Dashboard() {
       setTab={setTab}
       name={currentUser.first_name || 'کاربر'}
       role={currentUser?.role}
+      affiliateRole={currentUser?.effective_affiliate_role || currentUser?.affiliate_role}
     >
       {tab !== 'support' && tab !== 'renew' && tab !== 'resources' && (
         <div className="page-head">
@@ -2114,6 +2132,12 @@ function Dashboard() {
       {tab === 'partners' && (
         <UserPartnerView />
       )}
+      {tab === 'affiliate' && (
+        <AffiliatePanelView />
+      )}
+      {tab === 'affiliate-team' && (
+        <ManagerTeamView />
+      )}
       {tab === 'support' && (
         <UserTicketsView />
       )}
@@ -2331,10 +2355,10 @@ class ErrorBoundary extends React.Component {
   }
 }
 
-function Admin() {
+function Admin({ initialTab }) {
   const [userRole, setUserRole] = useState(() => getStoredRole());
   const isSupport = userRole === 'support';
-  const [tab, setTab] = useState(() => (getStoredRole() === 'support') ? 'tickets' : 'overview');
+  const [tab, setTab] = useState(() => initialTab || ((getStoredRole() === 'support') ? 'tickets' : 'overview'));
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -2370,9 +2394,10 @@ function Admin() {
       currentTab === 'audit' || 
       currentTab === 'push' || 
       currentTab === 'errors' ||
-      currentTab === 'gateways' ||
+      currentTab === 'gateways' || 
       currentTab === 'packages' ||
-      currentTab === 'orders'
+      currentTab === 'orders' ||
+      currentTab === 'affiliate'
     ) {
       setLoading(false);
       setData({});
@@ -2430,6 +2455,8 @@ function Admin() {
         <PushNotificationAdminView token={getAuthToken()} />
       ) : tab === 'errors' ? (
         <ErrorLogsAdminView />
+      ) : tab === 'affiliate' ? (
+        <AdminAffiliateConsole />
       ) : loading ? (
         <Loader />
       ) : !data ? (
@@ -2469,6 +2496,9 @@ function AdminContent({ tab, data, reload }) {
   }
   if (tab === 'partners') {
     return <AdminPartnersManagement />;
+  }
+  if (tab === 'affiliate') {
+    return <AdminAffiliateConsole />;
   }
   return null;
 }
@@ -2582,6 +2612,8 @@ function adminTitle(t) {
     audit: 'لاگ‌های امنیتی و حسابرسی سامانه (Audit Logs)',
     push: 'مدیریت PWA، سرویس‌ورکر و اعلان‌های وب (Web Push)',
     errors: 'مدیریت و ردگیری لاگ‌های خطای محلی سامانه (Error Logs)',
+    partners: 'مدیریت همکاران',
+    affiliate: 'پنل مدیریت نمایندگی',
   })[t] || '';
 }
 
@@ -2738,9 +2770,12 @@ function App() {
         <Route path="/onboarding/company" element={<Guard><Company /></Guard>} />
         <Route path="/plans" element={<Guard><Plans /></Guard>} />
         <Route path="/dashboard" element={<Guard><Dashboard /></Guard>} />
+        <Route path="/affiliate/login" element={<Navigate to="/login" replace />} />
+        <Route path="/panel/affiliate" element={<Navigate to="/dashboard?tab=affiliate" replace />} />
         <Route path="/notifications" element={<Guard><NotificationsPage /></Guard>} />
         <Route path="/workspace/:id" element={<Guard><WorkspaceRoute /></Guard>} />
         <Route path="/admin" element={<AdminGuard><Admin /></AdminGuard>} />
+        <Route path="/admin/affiliate" element={<AdminGuard><Admin initialTab="affiliate" /></AdminGuard>} />
         <Route path="*" element={<Navigate to="/" />} />
       </Routes>
     </BrowserRouter>

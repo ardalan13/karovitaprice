@@ -11,11 +11,20 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      - name: Fix git safe.directory
+        run: git config --global --add safe.directory '*'
+
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          submodules: false
+          clean: true
+          fetch-depth: 1
+          set-safe-directory: true
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: '22'
           cache: 'npm'
@@ -27,7 +36,7 @@ jobs:
         run: npm run build
 
       - name: Upload build artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: karovitaprice-dist
           path: dist/

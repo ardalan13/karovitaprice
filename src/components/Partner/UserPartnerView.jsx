@@ -10,8 +10,11 @@ import {
   CheckCircle2,
   RefreshCw,
   Gift,
+  Clock,
 } from 'lucide-react';
 import { api } from '../../services/api';
+import { AgentRequestForm } from './AgentRequestForm';
+import { ManagerUpgradeCard } from './ManagerUpgradeCard';
 
 const formatDate = (d) => {
   if (!d) return '—';
@@ -112,6 +115,11 @@ export function UserPartnerView() {
   const referralCode = data?.referral_code || '';
   const referralLink = data?.referral_link || '';
   const referredUsers = Array.isArray(data?.referred_users) ? data.referred_users : [];
+  const affSummary = data?.affiliate_summary || {};
+  const affRole = affSummary.effective_role || affSummary.affiliate_role || 'user';
+  const affOpenAgentReq = affSummary.open_requests?.agent_request || null;
+  const affOpenManagerReq = affSummary.open_requests?.manager_upgrade || null;
+  const affProgress = affSummary.progress || {};
 
   return (
     <div className="page-head" style={{ display: 'block' }}>
@@ -294,6 +302,27 @@ export function UserPartnerView() {
               {applying ? 'در حال ثبت…' : 'ثبت کد معرف'}
             </button>
           </form>
+        </div>
+      )}
+      {affRole === 'user' && (
+        <AgentRequestForm openRequest={affOpenAgentReq} onSubmitted={load} />
+      )}
+
+      {affRole === 'pending_agent' && (
+        <div className="panel" style={{ borderColor: '#fcd34d', background: '#fffbeb', marginTop: 16 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <Clock size={18} color="#92400e" />
+            <b style={{ color: '#92400e' }}>درخواست نمایندگی شما در حال بررسی است</b>
+          </div>
+          <p style={{ margin: '10px 0 0', color: '#78350f' }}>
+            پس از بررسی و تایید مدیریت، سطح نماینده و کد معرف اختصاصی شما فعال می‌شود.
+          </p>
+        </div>
+      )}
+
+      {affRole === 'agent' && (
+        <div style={{ marginTop: 16 }}>
+          <ManagerUpgradeCard progress={affProgress} openRequest={affOpenManagerReq} onSubmitted={load} />
         </div>
       )}
     </div>
