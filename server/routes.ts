@@ -5475,6 +5475,7 @@ router.get('/partner/me', authMiddleware, (req: Request, res: Response) => {
   return res.json({
     ...getReferralSummary(user.id),
     referred_by: user.referredBy ?? null,
+    affiliate_summary: getAffiliateDashboardSummary(user.id),
   });
 });
 
