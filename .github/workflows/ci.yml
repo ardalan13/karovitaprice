@@ -18,6 +18,10 @@ jobs:
         uses: actions/checkout@v5
         with:
           persist-credentials: false
+          submodules: false
+          clean: true
+          fetch-depth: 1
+          set-safe-directory: true
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v5
