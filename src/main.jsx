@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useRef, Component } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Routes, Route, Navigate, useNavigate, useParams, useSearchParams, useLocation, Link } from 'react-router-dom';
-import { LayoutDashboard, Users, Package, Receipt, User, LogOut, Building2, Clock3, CreditCard, CheckCircle2, ArrowLeft, ArrowRight, Menu, X, Settings, Edit3, Save, ShieldCheck, Lock, Phone, RotateCw, AlertCircle, AlertTriangle, Headphones, Plus, Eye, LogIn, ExternalLink, FileText, BellRing, Bug, MessageSquare, Sparkles, ShoppingCart, Award } from 'lucide-react';
+import { LayoutDashboard, Users, Package, Receipt, User, LogOut, Building2, Clock3, CreditCard, CheckCircle2, ArrowLeft, ArrowRight, Menu, X, Settings, Edit3, Save, ShieldCheck, Lock, Phone, RotateCw, AlertCircle, AlertTriangle, Headphones, Plus, Eye, LogIn, ExternalLink, FileText, BellRing, Bug, MessageSquare, Sparkles, ShoppingCart, Award, Crown, Network } from 'lucide-react';
 import { api } from './services/api';
 import { initClientLogger, logError } from './services/logger';
 import { initPerformanceMonitoring } from './services/vitals';
@@ -41,6 +41,7 @@ import { UserPartnerView } from './components/Partner/UserPartnerView';
 import { AdminPartnersManagement } from './components/Admin/AdminPartnersManagement';
 import { AdminAffiliateConsole } from './components/Admin/AdminAffiliateConsole';
 import { AffiliatePanelView } from './components/Partner/AffiliatePanelView';
+import { ManagerTeamView } from './components/Partner/ManagerTeamView';
 import { AffiliateLoginView } from './components/Partner/AffiliateLoginView';
 import { ThemeToggle } from './components/Common/ThemeToggle';
 import { NotificationBell } from './components/Common/NotificationBell';
@@ -1380,7 +1381,7 @@ const userNav = [
   ['profile', 'تنظیمات حساب', Settings],
 ];
 
-function Shell({ admin = false, tab, setTab, children, name, role }) {
+function Shell({ admin = false, tab, setTab, children, name, role, affiliateRole }) {
   const [open, setOpen] = useState(false);
   const [badgeCount, setBadgeCount] = useState(0);
   const [pendingPaymentsCount, setPendingPaymentsCount] = useState(0);
@@ -1424,6 +1425,9 @@ function Shell({ admin = false, tab, setTab, children, name, role }) {
 
   const userRole = role || getStoredRole();
   const isSupport = userRole === 'support';
+  const affRole = !admin ? (affiliateRole || 'user') : 'user';
+  const isAgentPlus = affRole === 'agent' || affRole === 'manager';
+  const isManagerPlus = affRole === 'manager';
 
   const nav = admin ? (
     isSupport ? [
@@ -1451,8 +1455,15 @@ function Shell({ admin = false, tab, setTab, children, name, role }) {
       ['payments', 'پرداخت‌ها', Receipt],
       ['support', 'مدیریت تیکت‌های پشتیبانی', Headphones],
       ['partners', 'همکاری و کسب درآمد', Award],
+      ...(isAgentPlus ? [['affiliate', 'پنل نمایندگی', Users]] : []),
+      ...(isManagerPlus ? [['affiliate-team', 'تیم فروش من', Network]] : []),
       ['profile', 'تنظیمات حساب', Settings],
-    ] : userNav
+    ] : [
+      ...userNav.slice(0, 3),
+      ...(isAgentPlus ? [['affiliate', 'پنل نمایندگی', Users]] : []),
+      ...(isManagerPlus ? [['affiliate-team', 'تیم فروش من', Network]] : []),
+      ...userNav.slice(3),
+    ]
   );
 
   return (
@@ -1748,6 +1759,7 @@ function Dashboard() {
       setTab={setTab}
       name={currentUser.first_name || 'کاربر'}
       role={currentUser?.role}
+      affiliateRole={currentUser?.effective_affiliate_role || currentUser?.affiliate_role}
     >
       {tab !== 'support' && tab !== 'renew' && tab !== 'resources' && (
         <div className="page-head">
@@ -2118,6 +2130,12 @@ function Dashboard() {
       {tab === 'partners' && (
         <UserPartnerView />
       )}
+      {tab === 'affiliate' && (
+        <AffiliatePanelView />
+      )}
+      {tab === 'affiliate-team' && (
+        <ManagerTeamView />
+      )}
       {tab === 'support' && (
         <UserTicketsView />
       )}
@@ -2374,7 +2392,9 @@ function Admin({ initialTab }) {
       currentTab === 'audit' || 
       currentTab === 'push' || 
       currentTab === 'errors' ||
-      currentTab === 'gateways' ||
+      currentTab === 'gateways' || 
+      currentTab === 'packages' ||
+      currentTab === 'orders' ||
       currentTab === 'affiliate'
     ) {
       setLoading(false);
