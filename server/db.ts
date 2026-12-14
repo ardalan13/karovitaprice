@@ -27,6 +27,8 @@ export interface User {
   parent_manager_id?: number | null;
   affiliate_city?: string | null;
   affiliate_activity?: string | null;
+  national_id_card_path?: string | null;
+  national_id_card_mime?: string | null;
   affiliate_approved_at?: string | null;
   password_hash?: string | null;
   created_at: string;
@@ -427,6 +429,10 @@ export interface AffiliateApplication {
   status: AffiliateApplicationStatus;
   full_name?: string | null;
   mobile?: string | null;
+  email?: string | null;
+  national_code?: string | null;
+  national_id_card_mime?: string | null;
+  has_national_id_card?: boolean;
   city?: string | null;
   activity_field?: string | null;
   description?: string | null;

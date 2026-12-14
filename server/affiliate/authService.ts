@@ -10,6 +10,29 @@ export function normalizeIranMobile(input?: string | null): string {
   return digits;
 }
 
+export function normalizeDigits(input?: string | null): string {
+  return String(input || '')
+    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .replace(/\D/g, '');
+}
+
+export function normalizeNationalCode(input?: string | null): string {
+  return normalizeDigits(input);
+}
+
+export function isValidIranianNationalCode(code: string): boolean {
+  if (!/^\d{10}$/.test(code)) return false;
+  if (/^(\d)\1{9}$/.test(code)) return false;
+  const sum = code
+    .slice(0, 9)
+    .split('')
+    .reduce((acc, digit, idx) => acc + Number(digit) * (10 - idx), 0);
+  const remainder = sum % 11;
+  const checkDigit = Number(code[9]);
+  return remainder < 2 ? checkDigit === remainder : checkDigit === 11 - remainder;
+}
+
 export function getEffectiveAffiliateRole(user?: User | null): EffectiveAffiliateRole {
   if (!user) return 'user';
   if (user.role === 'admin') return 'admin';
@@ -123,6 +146,8 @@ export function sanitizeUserForAffiliate(user: User) {
     last_name: user.last_name,
     phone: user.mobile,
     email: user.email,
+    national_code: user.national_code || null,
+    has_national_id_card: Boolean(user.national_id_card_path),
     role: user.role,
     affiliate_role: (user.affiliate_role || 'user') as AffiliateRole,
     effective_role: getEffectiveAffiliateRole(user),

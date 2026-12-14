@@ -77,3 +77,6 @@ Thumbs.db
 *.sw?
 .phpintel/
 .fleet/
+
+# کارت ملی متقاضیان نمایندگی (حساس — هرگز در گیت نرود)
+data/national_id_cards/

@@ -1,5 +1,7 @@
 import { db, User } from '../server/db';
 import bcrypt from 'bcryptjs';
+import fs from 'fs';
+import path from 'path';
 
 // Reset to a clean known state for testing
 console.log('[Seed] Starting affiliate test data seed...');
@@ -44,15 +46,26 @@ if (!regularUser) {
 
 // 3. Submit agent request for regular user (simulate user submitting form)
 const { submitAgentRequest } = await import('../server/affiliate/applicationService');
+const testCardDir = path.join(process.cwd(), 'data', 'national_id_cards');
+fs.mkdirSync(testCardDir, { recursive: true });
+const testCardName = `user-${regularUser.id}-seed.png`;
+const testCardPath = path.join(testCardDir, testCardName);
+fs.writeFileSync(testCardPath, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII=', 'base64'), { mode: 0o600 });
+regularUser.national_code = '0499370899';
+regularUser.national_id_card_path = `data/national_id_cards/${testCardName}`;
+regularUser.national_id_card_mime = 'image/png';
 const agentReq = submitAgentRequest({
   user_id: regularUser.id,
   full_name: 'تست نماینده',
+  national_code: '0499370899',
+  national_id_card: { mime: 'image/png', path: regularUser.national_id_card_path },
   city: 'بابل',
   activity_field: 'فروش نرم‌افزار و CRM',
   description: 'سابقه ۳ ساله فروش نرم‌افزاری، شبکه مشتریان در شمال',
 });
 if (!agentReq.ok) {
   console.log('[Seed] Agent request failed:', agentReq.error);
+  process.exit(1);
 } else {
   console.log('[Seed] Agent request submitted, app id:', agentReq.application.id);
 }

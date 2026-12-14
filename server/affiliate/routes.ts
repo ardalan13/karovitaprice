@@ -1,4 +1,6 @@
 import { Router, Request, Response, NextFunction } from 'express';
+import fs from 'fs';
+import path from 'path';
 import jwt from 'jsonwebtoken';
 import { db, User } from '../db';
 import {
@@ -14,6 +16,7 @@ import {
   submitManagerUpgradeRequest,
   listMyApplications,
   getAffiliateDashboardSummary,
+  getAgentApplicationPrefill,
 } from './applicationService';
 import { createReferralSale, listMyReferrals } from './salesService';
 import {
@@ -41,6 +44,44 @@ export function createAffiliateRouter(
   jwtSecret: string
 ): Router {
   const router = Router();
+
+  const NATIONAL_CARD_DIR = path.join(process.cwd(), 'data', 'national_id_cards');
+  const NATIONAL_CARD_MIMES: Record<string, string> = {
+    'image/jpeg': 'jpg',
+    'image/png': 'png',
+  };
+  const MAX_NATIONAL_CARD_BYTES = 2 * 1024 * 1024;
+  const DATA_URL_RE = /^data:(image\/(?:jpeg|png));base64,([A-Za-z0-9+/=\s]+)$/;
+
+  function parseNationalIdCardDataUrl(raw: unknown): { ok: true; mime: string; buffer: Buffer } | { ok: false; status: number; code: string; error: string } {
+    const match = DATA_URL_RE.exec(String(raw || '').trim());
+    if (!match) {
+      return { ok: false, status: 400, code: 'INVALID_NATIONAL_ID_CARD', error: 'عکس کارت ملی باید JPG یا PNG باشد.' };
+    }
+    const mime = match[1];
+    const buffer = Buffer.from(match[2].replace(/\s/g, ''), 'base64');
+    if (!buffer.length) {
+      return { ok: false, status: 400, code: 'INVALID_NATIONAL_ID_CARD', error: 'فایل عکس کارت ملی خوانا نیست.' };
+    }
+    if (buffer.length > MAX_NATIONAL_CARD_BYTES) {
+      return { ok: false, status: 413, code: 'NATIONAL_ID_CARD_TOO_LARGE', error: 'حجم عکس کارت ملی نباید بیشتر از ۲ مگابایت باشد.' };
+    }
+    const isJpeg = buffer[0] === 0xff && buffer[1] === 0xd8;
+    const isPng = buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47;
+    if ((mime === 'image/jpeg' && !isJpeg) || (mime === 'image/png' && !isPng)) {
+      return { ok: false, status: 400, code: 'INVALID_NATIONAL_ID_CARD', error: 'محتوای فایل با فرمت اعلام‌شده هم‌خوانی ندارد.' };
+    }
+    return { ok: true, mime, buffer };
+  }
+
+  function saveNationalIdCard(userId: number, mime: string, buffer: Buffer): { mime: string; path: string } {
+    fs.mkdirSync(NATIONAL_CARD_DIR, { recursive: true });
+    const ext = NATIONAL_CARD_MIMES[mime] || 'jpg';
+    const fileName = `user-${userId}-${Date.now()}.${ext}`;
+    const filePath = path.join(NATIONAL_CARD_DIR, fileName);
+    fs.writeFileSync(filePath, buffer, { mode: 0o600 });
+    return { mime, path: `data/national_id_cards/${fileName}` };
+  }
 
   function issueAuthToken(res: Response, user: User): string {
     const token = jwt.sign({ sub: user.id, role: user.role }, jwtSecret, { expiresIn: '7d' });
@@ -100,18 +141,37 @@ export function createAffiliateRouter(
   // ============================================================================
   // 2. REQUESTS (/api/requests/agent, /api/requests/manager, /api/requests/my)
   // ============================================================================
+  router.get('/requests/agent/prefill', authMiddleware, (req: Request, res: Response) => {
+    const user = (req as any).user as User;
+    const prefill = getAgentApplicationPrefill(user.id);
+    if (!prefill) {
+      return res.status(404).json({ message: 'کاربر یافت نشد.' });
+    }
+    return res.json({ prefill });
+  });
+
   router.post('/requests/agent', authMiddleware, (req: Request, res: Response) => {
     const user = (req as any).user as User;
-    const { full_name, phone, city, activity_field, description, user_note } = req.body || {};
+    const { full_name, phone, email, national_code, national_id_card_data_url, city, activity_field, description, user_note } = req.body || {};
+    const parsedCard = parseNationalIdCardDataUrl(national_id_card_data_url);
+    if (!parsedCard.ok) {
+      return res.status(parsedCard.status).json({ code: parsedCard.code, message: parsedCard.error });
+    }
+    const savedCard = saveNationalIdCard(user.id, parsedCard.mime, parsedCard.buffer);
     const result = submitAgentRequest({
       user_id: user.id,
       full_name,
       phone,
+      email,
+      national_code,
+      national_id_card: savedCard,
       city,
       activity_field,
       description: description ?? user_note,
     });
     if (!result.ok) {
+      // درخواست ثبت نشد؛ فایل یتیم نباید روی سرور بماند
+      try { fs.unlinkSync(path.join(process.cwd(), savedCard.path)); } catch { /* ignore */ }
       return res.status(result.status).json({ code: result.code, message: result.error });
     }
     return res.status(201).json({
@@ -249,6 +309,25 @@ export function createAffiliateRouter(
     const status = typeof req.query.status === 'string' ? req.query.status : undefined;
     const requests = listAdminRequests({ type, status });
     return res.json({ count: requests.length, requests });
+  });
+
+  router.get('/admin/requests/:id/national-id-card', authMiddleware, adminMiddleware, (req: Request, res: Response) => {
+    const id = Number(req.params.id);
+    const app = db.affiliateApplications.find(a => a.id === id);
+    if (!app) {
+      return res.status(404).json({ message: 'درخواست یافت نشد.' });
+    }
+    const applicant = db.getUserById(app.user_id);
+    const storedPath = applicant?.national_id_card_path || null;
+    if (!storedPath) {
+      return res.status(404).json({ message: 'عکس کارت ملی برای این درخواست ثبت نشده است.' });
+    }
+    const filePath = path.join(process.cwd(), storedPath);
+    if (!filePath.startsWith(NATIONAL_CARD_DIR) || !fs.existsSync(filePath)) {
+      return res.status(404).json({ message: 'فایل عکس کارت ملی یافت نشد.' });
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    return res.sendFile(filePath);
   });
 
   router.patch('/admin/requests/:id/review', authMiddleware, adminMiddleware, async (req: Request, res: Response) => {
