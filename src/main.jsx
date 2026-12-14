@@ -2686,8 +2686,8 @@ function AffiliateGuard({ children }) {
       nav('/affiliate/login', { replace: true });
       return;
     }
-    // Optionally verify with server
-    api('/affiliate/me')
+    // Verify session with real affiliate dashboard endpoint
+    api('/me/dashboard')
       .then(() => setAuthed(true))
       .catch((err) => {
         const errMsg = err?.message || '';
