@@ -16,6 +16,9 @@ import {
   Upload,
 } from 'lucide-react';
 import { api } from '../../services/api';
+import { AgentRequestForm } from './AgentRequestForm';
+import { ManagerUpgradeCard } from './ManagerUpgradeCard';
+import { ManagerTeamView } from './ManagerTeamView';
 
 const formatDate = (d) => {
   if (!d) return '—';
@@ -70,18 +73,11 @@ export function AffiliatePanelView() {
   const [error, setError] = useState('');
   const [msg, setMsg] = useState({ type: '', text: '' });
 
-  // agent request form
-  const [reqForm, setReqForm] = useState({ full_name: '', city: '', activity_field: '', description: '' });
-  const [submittingReq, setSubmittingReq] = useState(false);
-  const [showReqForm, setShowReqForm] = useState(false);
-
   // new sale form
   const [saleForm, setSaleForm] = useState(emptyForm);
   const [submittingSale, setSubmittingSale] = useState(false);
   const [showSaleForm, setShowSaleForm] = useState(false);
 
-  // manager upgrade
-  const [upgrading, setUpgrading] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -106,22 +102,6 @@ export function AffiliatePanelView() {
     if (text) setTimeout(() => setMsg({ type: '', text: '' }), 6000);
   };
 
-  const submitAgentRequest = async (e) => {
-    e.preventDefault();
-    setSubmittingReq(true);
-    try {
-      const res = await api('/requests/agent', { method: 'POST', body: reqForm });
-      flash('success', res.message || 'درخواست نمایندگی ثبت شد.');
-      setShowReqForm(false);
-      setReqForm({ full_name: '', city: '', activity_field: '', description: '' });
-      await load();
-    } catch (err) {
-      flash('error', err?.message || 'ثبت درخواست انجام نشد.');
-    } finally {
-      setSubmittingReq(false);
-    }
-  };
-
   const submitSale = async (e) => {
     e.preventDefault();
     setSubmittingSale(true);
@@ -141,19 +121,6 @@ export function AffiliatePanelView() {
       flash('error', err?.message || 'ثبت مشتری انجام نشد.');
     } finally {
       setSubmittingSale(false);
-    }
-  };
-
-  const requestManagerUpgrade = async () => {
-    setUpgrading(true);
-    try {
-      const res = await api('/requests/manager', { method: 'POST', body: {} });
-      flash('success', res.message || 'درخواست ارتقا ثبت شد.');
-      await load();
-    } catch (err) {
-      flash('error', err?.message || 'ثبت درخواست ارتقا انجام نشد.');
-    } finally {
-      setUpgrading(false);
     }
   };
 
@@ -255,76 +222,7 @@ export function AffiliatePanelView() {
 
       {/* حالت user: درخواست نمایندگی */}
       {role === 'user' && (
-        <div style={{ ...card, marginBottom: 16 }}>
-          <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
-            <UserPlus size={22} color="#0284c7" />
-            <div style={{ flex: 1 }}>
-              <div style={{ fontWeight: 700, color: '#1e293b', marginBottom: 4 }}>درخواست دریافت نمایندگی کارویتا</div>
-              <div style={{ fontSize: 13.5, color: '#64748b', lineHeight: 1.9 }}>
-                با تایید مدیریت، به شبکه نمایندگان رسمی کارویتا بپیوندید؛ مشتریان خود را معرفی کنید و با تایید هر خرید،
-                مسیر ارتقا تا سطح مدیر فروش را طی کنید.
-              </div>
-              {openAgentReq ? (
-                <div style={{ ...highlightBox, marginTop: 12, borderColor: '#fcd34d', background: '#fffbeb' }}>
-                  <Clock size={15} color="#92400e" style={{ verticalAlign: 'middle', marginLeft: 4 }} />
-                  درخواست شما در حال بررسی توسط مدیریت است (ثبت‌شده در {formatDate(openAgentReq.created_at)}).
-                </div>
-              ) : (
-                !showReqForm && (
-                  <button style={{ ...btnPrimary, marginTop: 12 }} onClick={() => setShowReqForm(true)}>
-                    ارسال درخواست نمایندگی
-                  </button>
-                )
-              )}
-            </div>
-          </div>
-
-          {showReqForm && !openAgentReq && (
-            <form onSubmit={submitAgentRequest} style={{ marginTop: 16 }}>
-              <FormRow label="نام و نام خانوادگی" required>
-                <input
-                  style={inputStyle}
-                  value={reqForm.full_name}
-                  onChange={(e) => setReqForm({ ...reqForm, full_name: e.target.value })}
-                  placeholder="مثلاً: علی رضایی"
-                  required
-                />
-              </FormRow>
-              <FormRow label="شهر" required>
-                <input
-                  style={inputStyle}
-                  value={reqForm.city}
-                  onChange={(e) => setReqForm({ ...reqForm, city: e.target.value })}
-                  placeholder="مثلاً: بابل"
-                  required
-                />
-              </FormRow>
-              <FormRow label="حوزه فعالیت" required>
-                <input
-                  style={inputStyle}
-                  value={reqForm.activity_field}
-                  onChange={(e) => setReqForm({ ...reqForm, activity_field: e.target.value })}
-                  placeholder="مثلاً: فروش نرم‌افزار و خدمات IT"
-                  required
-                />
-              </FormRow>
-              <FormRow label="توضیحات (اختیاری)">
-                <textarea
-                  style={{ ...inputStyle, minHeight: 70 }}
-                  value={reqForm.description}
-                  onChange={(e) => setReqForm({ ...reqForm, description: e.target.value })}
-                  placeholder="توضیح کوتاه درباره سابقه یا شبکه فروش خود"
-                />
-              </FormRow>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <button type="submit" style={btnPrimary} disabled={submittingReq}>
-                  {submittingReq ? 'در حال ارسال…' : 'ثبت درخواست'}
-                </button>
-                <button type="button" style={btnGhost} onClick={() => setShowReqForm(false)}>انصراف</button>
-              </div>
-            </form>
-          )}
-        </div>
+        <AgentRequestForm openRequest={openAgentReq} onSubmitted={load} />
       )}
 
       {/* حالت pending_agent */}
@@ -347,55 +245,11 @@ export function AffiliatePanelView() {
         <>
           {/* کارت پیشرفت ارتقا (فقط برای agent) */}
           {role === 'agent' && (
-            <div style={{ ...card, marginBottom: 16 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
-                <Star size={20} color="#b45309" />
-                <div style={{ fontWeight: 700, color: '#1e293b' }}>مسیر ارتقا به مدیر فروش</div>
-              </div>
-              <div style={{ fontSize: 13.5, color: '#475569', marginBottom: 8 }}>
-                {verifiedCount} از {required} مشتری با خرید واقعی تاییدشده
-              </div>
-              <div style={progressTrack}>
-                <div
-                  style={{
-                    ...progressFill,
-                    width: `${pct}%`,
-                    background: upgradeEligible ? '#16a34a' : '#0284c7',
-                  }}
-                />
-              </div>
-              {openManagerReq ? (
-                <div style={{ ...highlightBox, marginTop: 12, borderColor: '#fcd34d', background: '#fffbeb' }}>
-                  <Clock size={15} color="#92400e" style={{ verticalAlign: 'middle', marginLeft: 4 }} />
-                  درخواست ارتقای شما در انتظار تایید مدیریت است.
-                </div>
-              ) : (
-                <button
-                  style={{ ...(upgradeEligible ? btnSuccess : btnDisabled), marginTop: 12, width: '100%' }}
-                  disabled={!upgradeEligible || upgrading}
-                  onClick={requestManagerUpgrade}
-                  title={upgradeEligible ? '' : `برای فعال شدن این دکمه به ${required} مشتری تاییدشده نیاز دارید`}
-                >
-                  <Lock size={15} style={{ verticalAlign: 'middle', marginLeft: 6 }} />
-                  {upgradeEligible ? 'ارسال درخواست ارتقا به مدیر فروش' : `قفل: ${verifiedCount} از ${required} مشتری تاییدشده`}
-                </button>
-              )}
-            </div>
+            <ManagerUpgradeCard progress={progress} openRequest={openManagerReq} onSubmitted={load} />
           )}
 
           {/* نمای کلی شبکه (فقط manager) */}
-          {isManager && (
-            <div style={{ ...card, marginBottom: 16, borderColor: '#c7d2fe' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-                <Crown size={20} color="#b45309" />
-                <div style={{ fontWeight: 700, color: '#1e293b' }}>سطح ۲: مدیر فروش کارویتا</div>
-              </div>
-              <div style={{ fontSize: 13.5, color: '#475569', lineHeight: 1.9 }}>
-                شما به سطح مدیریت شبکه فروش ارتقا یافته‌اید. فهرست نمایندگان زیرمجموعه و نمای کلی عملکرد تیم از طریق
-                مدیریت اکانت در پنل مدیریت در دسترس است.
-              </div>
-            </div>
-          )}
+          {isManager && <ManagerTeamView />}
 
           {/* فرم ثبت مشتری */}
           <div style={{ ...card, marginBottom: 16 }}>
