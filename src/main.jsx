@@ -42,7 +42,6 @@ import { AdminPartnersManagement } from './components/Admin/AdminPartnersManagem
 import { AdminAffiliateConsole } from './components/Admin/AdminAffiliateConsole';
 import { AffiliatePanelView } from './components/Partner/AffiliatePanelView';
 import { ManagerTeamView } from './components/Partner/ManagerTeamView';
-import { AffiliateLoginView } from './components/Partner/AffiliateLoginView';
 import { ThemeToggle } from './components/Common/ThemeToggle';
 import { NotificationBell } from './components/Common/NotificationBell';
 import { NotificationsPage } from './components/Notifications/NotificationsPage';
@@ -1540,7 +1539,10 @@ function Dashboard() {
   const [d, setD] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [tab, setTab] = useState('overview');
+  const [tab, setTab] = useState(() => {
+    const t = new URLSearchParams(window.location.search).get('tab');
+    return ['affiliate', 'affiliate-team'].includes(t) ? t : 'overview';
+  });
   const [selectedSubForDetails, setSelectedSubForDetails] = useState(null);
   const [pendingCount, setPendingCount] = useState(0);
 
@@ -2695,36 +2697,6 @@ function AdminGuard({ children }) {
   return children;
 }
 
-function AffiliateGuard({ children }) {
-  const [authed, setAuthed] = useState(() => !!getAuthToken());
-  const nav = useNavigate();
-
-  useEffect(() => {
-    const token = getAuthToken();
-    if (!token) {
-      setAuthed(false);
-      nav('/affiliate/login', { replace: true });
-      return;
-    }
-    // Verify session with real affiliate dashboard endpoint
-    api('/me/dashboard')
-      .then(() => setAuthed(true))
-      .catch((err) => {
-        const errMsg = err?.message || '';
-        if (errMsg.includes('401') || errMsg.includes('403') || errMsg.includes('ورود') || errMsg.includes('توکن') || errMsg.includes('احراز')) {
-          clearAuthState();
-          setAuthed(false);
-          nav('/affiliate/login', { replace: true });
-        } else {
-          setAuthed(true); // network error, trust local token
-        }
-      });
-  }, [nav]);
-
-  if (!authed) return null; // Navigate handles redirect
-  return children;
-}
-
 function WorkspaceRoute() {
   const { id } = useParams();
   const nav = useNavigate();
@@ -2798,8 +2770,8 @@ function App() {
         <Route path="/onboarding/company" element={<Guard><Company /></Guard>} />
         <Route path="/plans" element={<Guard><Plans /></Guard>} />
         <Route path="/dashboard" element={<Guard><Dashboard /></Guard>} />
-        <Route path="/affiliate/login" element={<AffiliateLoginView />} />
-        <Route path="/panel/affiliate" element={<AffiliateGuard><AffiliatePanelView /></AffiliateGuard>} />
+        <Route path="/affiliate/login" element={<Navigate to="/login" replace />} />
+        <Route path="/panel/affiliate" element={<Navigate to="/dashboard?tab=affiliate" replace />} />
         <Route path="/notifications" element={<Guard><NotificationsPage /></Guard>} />
         <Route path="/workspace/:id" element={<Guard><WorkspaceRoute /></Guard>} />
         <Route path="/admin" element={<AdminGuard><Admin /></AdminGuard>} />
