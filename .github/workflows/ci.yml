@@ -11,11 +11,13 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Trust workspace directory (avoid post-checkout git 128)
-        run: git config --global --add safe.directory "${GITHUB_WORKSPACE}"
+      - name: Fix git safe.directory
+        run: git config --global --add safe.directory '*'
 
       - name: Checkout repository
         uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v5
