@@ -29,6 +29,7 @@ import {
   createManualAdminSale,
   importCsvSalesForAdmin,
   listAllAffiliatesForAdmin,
+  listAdminAffiliatesDirectory,
   getAdminAgentFullProfile,
 } from './adminService';
 import {
@@ -304,6 +305,19 @@ export function createAffiliateRouter(
   router.get('/admin/affiliates', authMiddleware, adminMiddleware, (_req: Request, res: Response) => {
     const affiliates = listAllAffiliatesForAdmin();
     return res.json({ count: affiliates.length, affiliates });
+  });
+
+  // فهرست کامل نمایندگان (تاییدشده/ردشده) با فیلتر بر اساس نقش و نتیجه
+  router.get('/admin/affiliates/directory', authMiddleware, adminMiddleware, (req: Request, res: Response) => {
+    const role = typeof req.query.role === 'string' ? req.query.role : undefined;
+    const outcome = typeof req.query.outcome === 'string' ? req.query.outcome : undefined;
+    const search = typeof req.query.search === 'string' ? req.query.search : undefined;
+    const rows = listAdminAffiliatesDirectory({ role, outcome, search });
+    const approved = rows.filter(r => r.outcome === 'approved').length;
+    const rejected = rows.filter(r => r.outcome === 'rejected').length;
+    const managers = rows.filter(r => r.affiliate_role === 'manager').length;
+    const agents = rows.filter(r => r.affiliate_role === 'agent').length;
+    return res.json({ count: rows.length, summary: { approved, rejected, managers, agents }, rows });
   });
 
   router.get('/admin/affiliates/:id/full-profile', authMiddleware, adminMiddleware, (req: Request, res: Response) => {

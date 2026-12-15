@@ -56,6 +56,17 @@ const SALE_STATUS_BADGES = {
   rejected: { label: 'رد شده', bg: '#fee2e2', color: '#991b1b' },
 };
 
+const ROLE_CHIP_STYLE = {
+  agent: { label: 'نماینده فروش ساده', bg: '#eff6ff', color: '#1d4ed8', border: '#bfdbfe' },
+  manager: { label: 'مدیر فروش', bg: '#f5f3ff', color: '#6d28d9', border: '#ddd6fe' },
+  pending_agent: { label: 'در انتظار تایید', bg: '#fef9c3', color: '#854d0e', border: '#fde047' },
+};
+
+const OUTCOME_BADGES = {
+  approved: { label: 'تایید شده', bg: '#dcfce7', color: '#166534', border: '#bbf7d0' },
+  rejected: { label: 'رد شده', bg: '#fee2e2', color: '#991b1b', border: '#fecaca' },
+};
+
 const emptyManualSale = {
   agent_id: '',
   customer_name: '',
@@ -87,6 +98,14 @@ export function AdminAffiliateConsole() {
   const [rejectionReasons, setRejectionReasons] = useState([]);
   const [fullProfileFor, setFullProfileFor] = useState(null);
 
+  const [directoryRows, setDirectoryRows] = useState([]);
+  const [directorySummary, setDirectorySummary] = useState(null);
+  const [dirRoleFilter, setDirRoleFilter] = useState('');
+  const [dirOutcomeFilter, setDirOutcomeFilter] = useState('');
+  const [dirSearch, setDirSearch] = useState('');
+  const [dirLoading, setDirLoading] = useState(false);
+  const [dirError, setDirError] = useState('');
+
   const [manualSale, setManualSale] = useState(emptyManualSale);
   const [csvForm, setCsvForm] = useState(emptyCsv);
 
@@ -113,6 +132,29 @@ export function AdminAffiliateConsole() {
       flash('error', err?.message || 'دریافت آمار انجام نشد.');
     }
   }, []);
+
+  const loadDirectory = useCallback(async (overrides = {}) => {
+    const role = overrides.role !== undefined ? overrides.role : dirRoleFilter;
+    const outcome = overrides.outcome !== undefined ? overrides.outcome : dirOutcomeFilter;
+    const search = overrides.search !== undefined ? overrides.search : dirSearch;
+    setDirLoading(true);
+    setDirError('');
+    try {
+      const params = new URLSearchParams();
+      if (role) params.set('role', role);
+      if (outcome) params.set('outcome', outcome);
+      if (search) params.set('search', search);
+      const qs = params.toString();
+      const res = await api(`/admin/affiliates/directory${qs ? `?${qs}` : ''}`);
+      setDirectoryRows(Array.isArray(res?.rows) ? res.rows : []);
+      setDirectorySummary(res?.summary || null);
+    } catch (err) {
+      setDirError(err?.message || 'دریافت فهرست نمایندگان انجام نشد.');
+      setDirectoryRows([]);
+    } finally {
+      setDirLoading(false);
+    }
+  }, [dirRoleFilter, dirOutcomeFilter, dirSearch]);
 
   const loadRequests = useCallback(async () => {
     setLoading(true);
@@ -303,6 +345,7 @@ export function AdminAffiliateConsole() {
     { key: 'requests', label: `درخواست‌های نمایندگی (${faNum(pendingAgentRequests.length)})`, icon: UserPlus },
     { key: 'sales', label: `تایید خریدهای واقعی (${faNum(referrals.filter((r) => r.verification_status === 'pending').length)})`, icon: ShoppingBag },
     { key: 'upgrades', label: `ارتقا به مدیر فروش (${faNum(pendingManagerRequests.length)})`, icon: Crown },
+    { key: 'directory', label: 'دایرکتوری نمایندگان', icon: Users },
     { key: 'tools', label: 'ثبت دستی و CSV', icon: FileUp },
     { key: 'odoo', label: 'پل Odoo API', icon: Plug },
   ];
@@ -350,6 +393,7 @@ export function AdminAffiliateConsole() {
                 if (t.key === 'requests') loadRequests();
                 if (t.key === 'sales') loadReferrals();
                 if (t.key === 'upgrades') loadRequests();
+                if (t.key === 'directory') loadDirectory();
                 if (t.key === 'odoo') loadOdoo();
               }}
               style={{
@@ -449,6 +493,118 @@ export function AdminAffiliateConsole() {
             <Empty text="درخواست ارتقایی در انتظار بررسی وجود ندارد." />
           ) : (
             pendingManagerRequests.map((r) => <RequestCard key={r.id} r={r} onApprove={() => reviewRequest(r.id, 'approved')} onReject={() => openReject('request', r.id)} onFullProfile={() => setFullProfileFor({ id: r.user_id || r.user?.id, title: r.user?.full_name || r.full_name })} showEvidence />)
+          )}
+        </div>
+      )}
+
+      {/* تب ۴: دایرکتوری نمایندگان (تاییدشده و ردشده) */}
+      {tab === 'directory' && (
+        <div style={card}>
+          <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap', alignItems: 'center' }}>
+            <button
+              style={{ ...tabBtn, background: dirOutcomeFilter === '' ? '#0f172a' : '#ffffff', color: dirOutcomeFilter === '' ? '#ffffff' : '#334155', borderColor: dirOutcomeFilter === '' ? '#0f172a' : '#e2e8f0' }}
+              onClick={() => { setDirOutcomeFilter(''); loadDirectory({ outcome: '' }); }}
+            >
+              همه
+            </button>
+            <button
+              style={{ ...tabBtn, background: dirOutcomeFilter === 'approved' ? '#16a34a' : '#ffffff', color: dirOutcomeFilter === 'approved' ? '#ffffff' : '#166534', borderColor: dirOutcomeFilter === 'approved' ? '#16a34a' : '#bbf7d0' }}
+              onClick={() => { setDirOutcomeFilter('approved'); loadDirectory({ outcome: 'approved' }); }}
+            >
+              تایید شده ({faNum((directorySummary?.approved ?? 0))})
+            </button>
+            <button
+              style={{ ...tabBtn, background: dirOutcomeFilter === 'rejected' ? '#dc2626' : '#ffffff', color: dirOutcomeFilter === 'rejected' ? '#ffffff' : '#991b1b', borderColor: dirOutcomeFilter === 'rejected' ? '#dc2626' : '#fecaca' }}
+              onClick={() => { setDirOutcomeFilter('rejected'); loadDirectory({ outcome: 'rejected' }); }}
+            >
+              رد شده ({faNum((directorySummary?.rejected ?? 0))})
+            </button>
+            <span style={{ width: 1, height: 24, background: '#e2e8f0' }} />
+            <button
+              style={{ ...tabBtn, background: dirRoleFilter === 'agent' ? '#0284c7' : '#ffffff', color: dirRoleFilter === 'agent' ? '#ffffff' : '#1d4ed8', borderColor: dirRoleFilter === 'agent' ? '#0284c7' : '#bfdbfe' }}
+              onClick={() => { const v = dirRoleFilter === 'agent' ? '' : 'agent'; setDirRoleFilter(v); loadDirectory({ role: v }); }}
+            >
+              نماینده فروش ساده
+            </button>
+            <button
+              style={{ ...tabBtn, background: dirRoleFilter === 'manager' ? '#7c3aed' : '#ffffff', color: dirRoleFilter === 'manager' ? '#ffffff' : '#6d28d9', borderColor: dirRoleFilter === 'manager' ? '#7c3aed' : '#ddd6fe' }}
+              onClick={() => { const v = dirRoleFilter === 'manager' ? '' : 'manager'; setDirRoleFilter(v); loadDirectory({ role: v }); }}
+            >
+              مدیر فروش
+            </button>
+            <input
+              style={{ ...inputStyle, maxWidth: 220, marginRight: 'auto' }}
+              placeholder="جستجوی نام، موبایل، کد معرف…"
+              value={dirSearch}
+              onChange={(e) => setDirSearch(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') loadDirectory(); }}
+            />
+            <button style={btnGhost} onClick={() => loadDirectory()} disabled={dirLoading}>
+              <RefreshCw size={14} /> {dirLoading ? 'در حال بارگذاری…' : 'بارگذاری'}
+            </button>
+          </div>
+
+          {dirError ? (
+            <div style={{ ...alertBox, marginBottom: 12, background: '#fef2f2', color: '#991b1b', border: '1px solid #fecaca' }}>{dirError}</div>
+          ) : directoryRows.length === 0 && !dirLoading ? (
+            <Empty text="نماینده‌ای با این فیلترها یافت نشد." />
+          ) : (
+            <div style={{ overflowX: 'auto' }}>
+              <table style={tableStyle}>
+                <thead>
+                  <tr>
+                    <th style={th}>نام / موبایل</th>
+                    <th style={th}>نقش</th>
+                    <th style={th}>وضعیت</th>
+                    <th style={th}>کد ملی</th>
+                    <th style={th}>کد معرف</th>
+                    <th style={th}>فروش</th>
+                    <th style={th}>مشتری تاییدشده</th>
+                    <th style={th}>تاریخ تایید</th>
+                    <th style={th}>اقدام</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {directoryRows.map((r) => {
+                    const roleChip = r.affiliate_role === 'manager' ? ROLE_CHIP_STYLE.manager : r.affiliate_role === 'agent' ? ROLE_CHIP_STYLE.agent : r.affiliate_role === 'pending_agent' ? ROLE_CHIP_STYLE.pending_agent : null;
+                    const outcomeBadge = r.outcome === 'rejected' ? OUTCOME_BADGES.rejected : OUTCOME_BADGES.approved;
+                    return (
+                      <tr key={r.id}>
+                        <td style={td}>
+                          <div style={{ fontWeight: 700, color: '#1e293b' }}>{r.full_name || r.phone || `کاربر #${r.id}`}</div>
+                          <div style={{ fontSize: 12, color: '#64748b', direction: 'ltr', textAlign: 'right' }}>{r.phone || '—'}</div>
+                        </td>
+                        <td style={td}>
+                          {roleChip ? (
+                            <span style={{ display: 'inline-block', background: roleChip.bg, color: roleChip.color, border: `1px solid ${roleChip.border}`, borderRadius: 999, padding: '2px 10px', fontSize: 12, fontWeight: 600 }}>{roleChip.label}</span>
+                          ) : (
+                            <span style={{ ...badgeStyle, background: '#f1f5f9', color: '#475569' }}>{r.role_label || r.affiliate_role || '—'}</span>
+                          )}
+                        </td>
+                        <td style={td}>
+                          <span style={{ display: 'inline-block', background: outcomeBadge.bg, color: outcomeBadge.color, border: `1px solid ${outcomeBadge.border}`, borderRadius: 999, padding: '2px 10px', fontSize: 12, fontWeight: 600 }}>
+                            {outcomeBadge.label}
+                          </span>
+                          {r.outcome === 'rejected' && r.outcome_reason ? (
+                            <div style={{ fontSize: 11.5, color: '#991b1b', marginTop: 3, maxWidth: 180, lineHeight: 1.5 }}>دلیل: {r.outcome_reason}</div>
+                          ) : null}
+                        </td>
+                        <td style={td} dir="ltr">{r.national_code || '—'}</td>
+                        <td style={td} dir="ltr">{r.referral_code || '—'}</td>
+                        <td style={td}>{faNum(r.total_referrals || 0)} (در انتظار: {faNum(r.pending_referrals || 0)})</td>
+                        <td style={td}>{faNum(r.verified_customers_count || 0)}</td>
+                        <td style={td}>{formatDate(r.affiliate_approved_at || r.outcome_reviewed_at)}</td>
+                        <td style={td}>
+                          <button style={btnGhost} onClick={() => setFullProfileFor({ id: r.id, title: r.full_name || r.phone })}>
+                            <Eye size={14} /> اطلاعات بیشتر
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           )}
         </div>
       )}
