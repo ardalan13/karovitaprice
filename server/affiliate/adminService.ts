@@ -1,4 +1,4 @@
-import { db, AffiliateApplicationType, AffiliateApplicationStatus, AffiliateSaleStatus, User } from '../db';
+import { db, AffiliateApplication, AffiliateApplicationType, AffiliateApplicationStatus, AffiliateSaleStatus, User } from '../db';
 import { getEffectiveAffiliateRole, normalizeIranMobile, sanitizeUserForAffiliate } from './authService';
 import { ensureAgentReferralCode } from './hierarchyService';
 import { createReferralSale, countDistinctVerifiedCustomers, parseCsvSalesText } from './salesService';
@@ -142,6 +142,93 @@ export async function reviewAffiliateRequest(
     },
     user: sanitizeUserForAffiliate(user),
   };
+}
+
+export type AffiliateDirectoryOutcome = 'approved' | 'rejected';
+
+export function listAdminAffiliatesDirectory(filter?: { role?: string; outcome?: string; search?: string }) {
+  const rawRole = String(filter?.role || '').trim().toLowerCase();
+  const rawOutcome = String(filter?.outcome || '').trim().toLowerCase();
+  const search = String(filter?.search || '').trim().toLowerCase();
+
+  let roleFilter: 'agent' | 'manager' | 'pending_agent' | null = null;
+  if (rawRole === 'agent') roleFilter = 'agent';
+  if (rawRole === 'manager') roleFilter = 'manager';
+  if (rawRole === 'pending_agent') roleFilter = 'pending_agent';
+
+  const outcomeFilter: AffiliateDirectoryOutcome | null =
+    rawOutcome === 'approved' || rawOutcome === 'rejected' ? (rawOutcome as AffiliateDirectoryOutcome) : null;
+
+  // ردشدگان: کاربرانی که آخرین درخواست بررسی‌شده‌شان rejected است
+  const latestReviewedByUser = new Map<number, AffiliateApplication>();
+  db.affiliateApplications
+    .filter(a => a.status === 'approved' || a.status === 'rejected')
+    .forEach(a => {
+      const prev = latestReviewedByUser.get(a.user_id);
+      if (!prev || new Date(a.reviewed_at || a.created_at).getTime() > new Date(prev.reviewed_at || prev.created_at).getTime()) {
+        latestReviewedByUser.set(a.user_id, a);
+      }
+    });
+  const rejectedUserIds = new Set(
+    [...latestReviewedByUser.entries()].filter(([, a]) => a.status === 'rejected').map(([uid]) => uid)
+  );
+
+  const rows = db.users
+    .filter(u => {
+      if (u.deleted_at) return false;
+      const role = getEffectiveAffiliateRole(u);
+      const isAffiliate = role === 'agent' || role === 'manager';
+      const isPending = role === 'pending_agent';
+      const isRejectedUser = rejectedUserIds.has(u.id);
+      if (!isAffiliate && !isPending && !isRejectedUser) return false;
+
+      if (outcomeFilter === 'approved' && !isAffiliate) return false;
+      if (outcomeFilter === 'rejected') {
+        if (!isRejectedUser) return false;
+        if (roleFilter && role !== roleFilter) return false;
+      }
+      if (outcomeFilter !== 'rejected' && roleFilter && !(role === roleFilter)) return false;
+
+      if (search) {
+        const hay = [u.first_name, u.last_name, u.name, u.mobile, u.email, u.referral_code, u.national_code]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        if (!hay.includes(search)) return false;
+      }
+      return true;
+    })
+    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+    .map(u => {
+      const role = getEffectiveAffiliateRole(u);
+      const latestReviewed = latestReviewedByUser.get(u.id) || null;
+      const latestRejected = (() => {
+        if (latestReviewed?.status !== 'rejected') return null;
+        return latestReviewed;
+      })();
+      const applications = db.affiliateApplications.filter(a => a.user_id === u.id).length;
+      return {
+        ...sanitizeUserForAffiliate(u),
+        outcome: latestRejected ? 'rejected' : 'approved',
+        outcome_reason: latestRejected ? latestRejected.rejection_reason || null : null,
+        outcome_reviewed_at: latestRejected ? latestRejected.reviewed_at || null : null,
+        pending: role === 'pending_agent',
+        role_label:
+          role === 'manager'
+            ? 'مدیر فروش'
+            : role === 'agent'
+              ? 'نماینده فروش ساده'
+              : role === 'pending_agent'
+                ? 'در انتظار تایید نمایندگی'
+                : 'کاربر عادی (ردشده)',
+        applications_count: applications,
+        total_referrals: db.affiliateSales.filter(s => s.agent_id === u.id).length,
+        pending_referrals: db.affiliateSales.filter(s => s.agent_id === u.id && s.status === 'pending_verification').length,
+        verified_customers_count: countDistinctVerifiedCustomers(u.id),
+      };
+    });
+
+  return rows;
 }
 
 export function listAdminReferrals(filter?: { status?: string; agent_id?: number }) {
