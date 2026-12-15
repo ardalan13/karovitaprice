@@ -29,6 +29,26 @@ function relativeTime(iso) {
   }
 }
 
+const SAFE_LINK_MAP = {
+  '/partner': '/dashboard?tab=affiliate',
+  '/affiliate': '/dashboard?tab=affiliate',
+  '/panel/affiliate': '/dashboard?tab=affiliate',
+  '/payments': '/dashboard',
+  '/subscriptions': '/dashboard',
+  '/tickets': '/dashboard',
+  '/dashboard': '/dashboard',
+  '/notifications': '/notifications',
+};
+
+function safeNotificationLink(link) {
+  if (!link || typeof link !== 'string') return null;
+  const base = link.trim().split('?')[0].replace(/\/+$/, '') || '/';
+  if (SAFE_LINK_MAP[base]) return SAFE_LINK_MAP[base];
+  if (base.startsWith('/admin')) return base;
+  if (base.startsWith('/workspace/')) return link.trim();
+  return null;
+}
+
 export function NotificationBell() {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
@@ -100,7 +120,7 @@ export function NotificationBell() {
       // اگر علامت‌گذاری ناموفق بود، مسیر مقصد باز هم باز می‌شود
     }
     setOpen(false);
-    if (item.link) navigate(item.link);
+    navigate(safeNotificationLink(item.link) || '/dashboard');
   };
 
   const markAllRead = async () => {

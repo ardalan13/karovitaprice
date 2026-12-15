@@ -58,6 +58,35 @@ const PRIORITY_LABEL = {
   normal: 'عادی',
 };
 
+/**
+ * نگاشت امن لینک اعلان‌ها به مسیرهای واقعی پنل.
+ * لینک‌هایی که روت ندارند (مثل /partner یا /payments) کاربر را به صفحه Welcome پرت می‌کردند
+ * و حس «لاگ‌اوت شدن» می‌دادند. هر مسیر ناشناخته به داشبورد می‌رود، نه بیرون پنل.
+ */
+const SAFE_LINK_MAP = {
+  '/partner': '/dashboard?tab=affiliate',
+  '/affiliate': '/dashboard?tab=affiliate',
+  '/panel/affiliate': '/dashboard?tab=affiliate',
+  '/payments': '/dashboard',
+  '/subscriptions': '/dashboard',
+  '/tickets': '/dashboard',
+  '/dashboard': '/dashboard',
+  '/notifications': '/notifications',
+};
+
+function safeNotificationLink(link) {
+  if (!link || typeof link !== 'string') return null;
+  const clean = link.trim().split('#')[0];
+  const base = clean.split('?')[0].replace(/\/+$/, '') || '/';
+  if (SAFE_LINK_MAP[base]) {
+    const [path, query] = SAFE_LINK_MAP[base].split('?');
+    return query ? `${path}?${query}` : path;
+  }
+  if (base.startsWith('/admin')) return base;
+  if (base.startsWith('/workspace/')) return clean;
+  return null;
+}
+
 function fullDate(iso) {
   if (!iso) return '';
   try {
@@ -167,7 +196,8 @@ export function NotificationsPage() {
 
   const openItem = async (item) => {
     await markRead(item);
-    if (item.link) navigate(item.link);
+    const target = safeNotificationLink(item.link);
+    navigate(target || '/dashboard');
   };
 
   const counters = useMemo(() => ({ shown: items.length, total, unread }), [items.length, total, unread]);
@@ -276,7 +306,7 @@ export function NotificationsPage() {
                   {item.priority && item.priority !== 'normal' && (
                     <span className={`notif-prio prio-${item.priority}`}>{PRIORITY_LABEL[item.priority]}</span>
                   )}
-                  {!item.read_at && <span className="notif-new">جدید</span>}
+                  {!item.read_at && <span className="notif-new">{faNum(unread)} خوانده‌نشده</span>}
                 </div>
               </div>
 
@@ -286,11 +316,9 @@ export function NotificationsPage() {
                     خوانده شد
                   </button>
                 )}
-                {item.link && (
-                  <button type="button" className="notif-mini-btn primary" onClick={() => openItem(item)}>
-                    مشاهده
-                  </button>
-                )}
+                <button type="button" className="notif-mini-btn primary" onClick={() => openItem(item)}>
+                  مشاهده
+                </button>
               </div>
             </article>
           );

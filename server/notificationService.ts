@@ -74,7 +74,7 @@ export function notifyPaymentPending(order: Order): NotificationItem | null {
     type: 'payment_pending',
     title: 'پیش‌فاکتور در انتظار پرداخت',
     body: `پیش‌فاکتور ${order.order_number} به مبلغ ${faNum(amount)} تومان در انتظار پرداخت است.`,
-    link: '/payments',
+    link: '/dashboard',
     priority: 'high',
     meta: { order_id: order.id, order_number: order.order_number, amount },
     dedupe_key: `payment_pending:${order.id}`,
@@ -88,7 +88,7 @@ export function notifyPaymentResult(order: Order, ok: boolean, reason?: string):
       type: 'payment_success',
       title: 'پرداخت با موفقیت انجام شد',
       body: `پرداخت ${faNum(amount)} تومان برای سفارش ${order.order_number} تایید شد.`,
-      link: '/subscriptions',
+      link: '/dashboard',
       priority: 'normal',
       meta: { order_id: order.id, order_number: order.order_number, amount },
       dedupe_key: `payment_success:${order.id}`,
@@ -100,7 +100,7 @@ export function notifyPaymentResult(order: Order, ok: boolean, reason?: string):
     body: reason
       ? `پرداخت سفارش ${order.order_number} انجام نشد. علت: ${reason}`
       : `پرداخت سفارش ${order.order_number} انجام نشد. می‌توانید دوباره تلاش کنید.`,
-    link: '/payments',
+    link: '/dashboard',
     priority: 'high',
     meta: { order_id: order.id, order_number: order.order_number, amount },
     dedupe_key: `payment_failed:${order.id}`,
@@ -119,7 +119,7 @@ export function notifyTrialStarted(sub: Subscription): NotificationItem | null {
     type: 'trial_started',
     title: 'دوره آزمایشی ۵ روزه فعال شد',
     body: `دوره رایگان شما تا ${faDate(sub.expires_at)} فعال است و ${faNum(days)} روز اعتبار دارد.`,
-    link: '/subscriptions',
+    link: '/dashboard',
     priority: 'normal',
     meta: { subscription_id: sub.id, expires_at: sub.expires_at },
     dedupe_key: `trial_started:${sub.id}`,
@@ -143,7 +143,7 @@ export function notifyUsageThreshold(
       kind === 'exhausted'
         ? 'سهمیه مصرف اشتراک شما تکمیل شد. برای ادامه کار، اشتراک خود را ارتقا دهید.'
         : `شما ${faNum(Math.round(percent))} درصد از سهمیه اشتراک خود را مصرف کرده‌اید.`,
-    link: '/subscriptions',
+    link: '/dashboard',
     priority: kind === 'exhausted' ? 'critical' : 'high',
     meta: { subscription_id: sub.id, percent: Math.round(percent), kind },
     dedupe_key: `usage_${kind}:${sub.id}`,
@@ -161,7 +161,7 @@ export function notifySubscriptionExpiring(sub: Subscription, daysLeft: number):
     body: isTrial
       ? `دوره آزمایشی شما ${faDate(sub.expires_at)} به پایان می‌رسد. برای حفظ دسترسی، اشتراک اصلی را فعال کنید تا کارتان قطع نشود.`
       : `اشتراک شما ${faDate(sub.expires_at)} به پایان می‌رسد. برای جلوگیری از قطع دسترسی، اشتراک را تمدید کنید.`,
-    link: '/subscriptions',
+    link: '/dashboard',
     priority: days <= 1 ? 'critical' : 'high',
     meta: { subscription_id: sub.id, expires_at: sub.expires_at, days_left: days },
     dedupe_key: isTrial
@@ -178,7 +178,7 @@ export function notifySubscriptionExpired(sub: Subscription): NotificationItem |
     body: isTrial
       ? 'دوره آزمایشی شما تمام شد. برای ادامه استفاده از کارویتا، اشتراک اصلی را فعال کنید.'
       : 'اشتراک شما منقضی شد. با تمدید اشتراک، دسترسی خود را دوباره فعال کنید.',
-    link: '/subscriptions',
+    link: '/dashboard',
     priority: 'critical',
     meta: { subscription_id: sub.id, expires_at: sub.expires_at },
     dedupe_key: `subscription_expired:${sub.id}`,
@@ -211,7 +211,7 @@ export function notifyTicketReply(
     body: agentName
       ? `${agentName} به تیکت «${ticket.subject || ''}» پاسخ داد. برای مشاهده پاسخ وارد شوید.`
       : `به تیکت «${ticket.subject || ''}» پاسخ جدید ثبت شد.`,
-    link: '/tickets',
+    link: '/dashboard',
     priority: 'high',
     meta: { ticket_id: ticket.id },
     dedupe_key: `ticket_reply:${ticket.id}:${Date.now()}`,
@@ -233,7 +233,7 @@ export function notifyPartnerRequestApproved(options: {
     body: isManager
       ? 'دسترسی مدیر فروش برای شما فعال شد. از پنل همکاری می‌توانید نمایندگان زیرمجموعه خود را مدیریت کنید.'
       : 'به شبکه نمایندگان رسمی کارویتا خوش آمدید. کد معرف شما در پنل همکاری فعال است و می‌توانید مشتریان خود را ثبت کنید.',
-    link: '/partner',
+    link: '/dashboard?tab=affiliate',
     priority: 'high',
     meta: { application_id: options.applicationId },
     dedupe_key: `partner_approved:${options.applicationId}`,
@@ -254,7 +254,7 @@ export function notifyPartnerRequestRejected(options: {
     body: reason
       ? `دلیل: ${reason} می‌توانید مشکل را برطرف کنید و دوباره درخواست ثبت کنید.`
       : 'می‌توانید اطلاعات خود را بررسی و دوباره درخواست ثبت کنید.',
-    link: '/partner',
+    link: '/dashboard?tab=affiliate',
     priority: 'high',
     meta: { application_id: options.applicationId, reason: reason || null },
     dedupe_key: `partner_rejected:${options.applicationId}`,
