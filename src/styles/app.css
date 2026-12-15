@@ -5440,12 +5440,12 @@ button:disabled {
   height: 20px;
   padding: 0 6px;
   border-radius: 999px;
-  background: #e63946;
+  background: var(--blue-600);
   color: #ffffff;
   font-size: 11px;
   font-weight: 800;
   line-height: 1;
-  box-shadow: 0 2px 8px rgba(230, 57, 70, 0.4);
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.35);
 }
 
 .notif-dropdown {
@@ -5539,11 +5539,11 @@ button:disabled {
 }
 
 .notif-dd-item.priority-high .notif-dd-dot {
-  background: #f59e0b;
+  background: var(--blue-600);
 }
 
 .notif-dd-item.priority-critical .notif-dd-dot {
-  background: #e63946;
+  background: var(--blue-600);
 }
 
 .notif-dd-body {
@@ -5768,11 +5768,11 @@ button:disabled {
 }
 
 .notif-card.priority-critical.unread {
-  border-right-color: #e63946;
+  border-right-color: var(--blue-600);
 }
 
 .notif-card.priority-high.unread {
-  border-right-color: #f59e0b;
+  border-right-color: var(--blue-600);
 }
 
 .notif-card-icon {
