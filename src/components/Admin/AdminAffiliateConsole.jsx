@@ -201,6 +201,16 @@ export function AdminAffiliateConsole() {
     }
   }, []);
 
+  const loadRejectionReasons = useCallback(async () => {
+    try {
+      const res = await api('/admin/rejection-reasons');
+      setRejectionReasons(res.reasons || []);
+    } catch {
+      // اگر اندپوینت در دسترس نبود، لیست خالی می‌ماند و مدیر می‌تواند دلیل دستی تایپ کند.
+      setRejectionReasons([]);
+    }
+  }, []);
+
   useEffect(() => {
     loadStats();
     loadRequests();
@@ -310,16 +320,6 @@ export function AdminAffiliateConsole() {
       setOdooTesting(false);
     }
   };
-
-  const loadRejectionReasons = useCallback(async () => {
-    try {
-      const res = await api('/admin/rejection-reasons');
-      setRejectionReasons(res.reasons || []);
-    } catch {
-      // اگر اندپوینت در دسترس نبود، لیست خالی می‌ماند و مدیر می‌تواند دلیل دستی تایپ کند.
-      setRejectionReasons([]);
-    }
-  }, []);
 
   const openReject = (kind, id) => setRejectModal({ kind, id, note: '', reasonCode: '' });
 
