@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { UserPlus } from 'lucide-react';
+import { Lock, UserPlus } from 'lucide-react';
 import { api } from '../../services/api';
 
 const formatDate = (d) => {
@@ -12,6 +12,8 @@ const highlightBox = { border: '1px solid #bae6fd', background: '#f0f9ff', borde
 const alertBox = { borderRadius: 10, padding: '10px 14px', fontSize: 13.5, marginBottom: 14 };
 const btnPrimary = { background: '#0284c7', color: '#ffffff', border: 'none', borderRadius: 10, padding: '9px 18px', fontSize: 13.5, fontWeight: 700, cursor: 'pointer' };
 const btnGhost = { background: 'transparent', color: '#334155', border: '1px solid #e2e8f0', borderRadius: 10, padding: '7px 14px', fontSize: 13, cursor: 'pointer' };
+const btnLocked = { ...btnPrimary, background: '#94a3b8', cursor: 'not-allowed' };
+const faNum = (n) => Number(n || 0).toLocaleString('fa-IR');
 const inputStyle = { width: '100%', border: '1px solid #e2e8f0', borderRadius: 10, padding: '9px 12px', fontSize: 13.5, fontFamily: 'inherit', boxSizing: 'border-box' };
 const MAX_NATIONAL_CARD_BYTES = 2 * 1024 * 1024;
 const emptyReqForm = { full_name: '', phone: '', email: '', national_code: '', city: '', activity_field: '', description: '' };
@@ -33,7 +35,10 @@ function FormRow({ label, required, hint, children }) {
   return (<div style={{ marginBottom: 10 }}><label style={{ display: 'block', fontSize: 13, color: '#334155', marginBottom: 4 }}>{label}{required && <span style={{ color: '#dc2626' }}> *</span>}</label>{children}{hint && <div style={{ fontSize: 12, color: '#64748b', marginTop: 4, lineHeight: 1.8 }}>{hint}</div>}</div>);
 }
 
-export function AgentRequestForm({ openRequest, rejectedRequest, onSubmitted }) {
+export function AgentRequestForm({ openRequest, rejectedRequest, purchaseCount = 0, requiredPurchases = 3, eligible, onSubmitted }) {
+  const required = Number(requiredPurchases) || 3;
+  const count = Number(purchaseCount) || 0;
+  const canRequest = typeof eligible === 'boolean' ? eligible : count >= required;
   const [reqForm, setReqForm] = useState(emptyReqForm);
   const [nationalCard, setNationalCard] = useState(null);
   const [hasSavedCard, setHasSavedCard] = useState(false);
@@ -45,6 +50,7 @@ export function AgentRequestForm({ openRequest, rejectedRequest, onSubmitted }) 
   const flash = useCallback((type, text) => { setMsg({ type, text }); if (text) setTimeout(() => setMsg({ type: '', text: '' }), 6000); }, []);
 
   const openFormWithPrefill = async () => {
+    if (!canRequest) return;
     setShowReqForm(true); setLoadingPrefill(true);
     try {
       const res = await api('/requests/agent/prefill'); const prefill = res?.prefill || {};
@@ -63,7 +69,9 @@ export function AgentRequestForm({ openRequest, rejectedRequest, onSubmitted }) 
   };
 
   const submitAgentRequest = async (e) => {
-    e.preventDefault(); const nationalCode = normalizeDigits(reqForm.national_code);
+    e.preventDefault();
+    if (!canRequest) { flash('error', `برای ثبت درخواست نمایندگی حداقل ${faNum(required)} خرید تاییدشده از معرفی\u200cشده\u200cهای شما نیاز دارید.`); return; }
+    const nationalCode = normalizeDigits(reqForm.national_code);
     if (!isValidIranianNationalCode(nationalCode)) { flash('error', 'کد ملی معتبر ۱۰ رقمی وارد کنید.'); return; }
     if (!nationalCard?.data_url) { flash('error', 'آپلود عکس کارت ملی الزامی است.'); return; }
     setSubmittingReq(true);
@@ -80,7 +88,8 @@ export function AgentRequestForm({ openRequest, rejectedRequest, onSubmitted }) 
         <div style={{ fontSize: 13.5, color: '#64748b', lineHeight: 1.9 }}>با تایید مدیریت، به شبکه نمایندگان رسمی کارویتا بپیوندید؛ مشتریان خود را معرفی کنید و با تایید هر خرید، مسیر ارتقا تا سطح مدیر فروش را طی کنید.</div>
         {openRequest ? (<div style={{ ...highlightBox, marginTop: 12, borderColor: '#fcd34d', background: '#fffbeb' }}>درخواست شما در حال بررسی توسط مدیریت است (ثبت‌شده در {formatDate(openRequest.created_at)}).</div>) : (<>
           {rejectedRequest ? (<div style={{ ...highlightBox, marginTop: 12, borderColor: '#fecaca', background: '#fef2f2', color: '#991b1b' }}>درخواست قبلی شما رد شد (ثبت‌شده در {formatDate(rejectedRequest.created_at)}).{rejectedRequest.admin_note ? <> دلیل: <b>{rejectedRequest.admin_note}</b></> : null}</div>) : null}
-          {!showReqForm && (<button style={{ ...btnPrimary, marginTop: 12 }} onClick={openFormWithPrefill}>{rejectedRequest ? 'ثبت درخواست مجدد' : 'ارسال درخواست نمایندگی'}</button>)}
+          {!canRequest && (<div style={{ ...highlightBox, marginTop: 12, borderColor: '#fcd34d', background: '#fffbeb', color: '#92400e' }}>برای فعال شدن دکمه درخواست نمایندگی، حداقل {faNum(required)} خرید تاییدشده از معرفی‌شده‌های شما نیاز است (تعداد فعلی: {faNum(count)}).</div>)}
+          {!showReqForm && (<button style={{ ...(canRequest ? btnPrimary : btnLocked), marginTop: 12 }} disabled={!canRequest} onClick={canRequest ? openFormWithPrefill : undefined} title={canRequest ? '' : `برای فعال شدن این دکمه به ${faNum(required)} خرید تاییدشده نیاز دارید`}>{!canRequest && <Lock size={15} style={{ verticalAlign: 'middle', marginLeft: 6 }} />}{canRequest ? (rejectedRequest ? 'ثبت درخواست مجدد' : 'ارسال درخواست نمایندگی') : `قفل: ${faNum(count)} از ${faNum(required)} خرید تاییدشده`}</button>)}
         </>)}
       </div></div>
       {msg.text && (<div style={{ ...alertBox, marginTop: 12, background: msg.type === 'success' ? '#f0fdf4' : '#fef2f2', color: msg.type === 'success' ? '#166534' : '#991b1b', border: `1px solid ${msg.type === 'success' ? '#bbf7d0' : '#fecaca'}` }}>{msg.text}</div>)}

@@ -306,7 +306,14 @@ export function UserPartnerView() {
         </div>
       )}
       {affRole === 'user' && (
-        <AgentRequestForm openRequest={affOpenAgentReq} rejectedRequest={affRejectedAgentReq} onSubmitted={load} />
+        <AgentRequestForm
+          openRequest={affOpenAgentReq}
+          rejectedRequest={affRejectedAgentReq}
+          purchaseCount={affProgress.confirmed_purchases_count || 0}
+          requiredPurchases={affProgress.required_for_agent || 3}
+          eligible={affProgress.eligible_for_agent_request}
+          onSubmitted={load}
+        />
       )}
 
       {affRole === 'pending_agent' && (
