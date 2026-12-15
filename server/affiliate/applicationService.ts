@@ -1,6 +1,9 @@
 import { db, AffiliateApplication, AffiliateApplicationType } from '../db';
 import { getEffectiveAffiliateRole, normalizeIranMobile, normalizeNationalCode, isValidIranianNationalCode } from './authService';
 import { countDistinctVerifiedCustomers, getDistinctVerifiedSalesForAgent } from './salesService';
+import { getReferredUsers, countReferredPaidOrders } from '../referralService';
+
+export const MIN_CONFIRMED_PURCHASES_FOR_AGENT = 3;
 
 export function mapTypeToApi(type: AffiliateApplicationType): 'BECOME_AGENT' | 'UPGRADE_TO_MANAGER' {
   return type === 'agent_request' ? 'BECOME_AGENT' : 'UPGRADE_TO_MANAGER';
@@ -67,6 +70,16 @@ export function submitAgentRequest(
       status: 409,
       code: 'PENDING_AGENT_REQUEST_EXISTS',
       error: 'شما هم‌اکنون یک درخواست نمایندگی در انتظار بررسی دارید.',
+    };
+  }
+
+  const confirmedPurchases = countReferredPaidOrders(user.id);
+  if (confirmedPurchases < MIN_CONFIRMED_PURCHASES_FOR_AGENT) {
+    return {
+      ok: false,
+      status: 403,
+      code: 'INSUFFICIENT_CONFIRMED_PURCHASES',
+      error: `برای ثبت درخواست نمایندگی حداقل ${MIN_CONFIRMED_PURCHASES_FOR_AGENT} خرید تاییدشده از معرفی\u200cشده\u200cهای شما نیاز است (تعداد فعلی: ${confirmedPurchases}).`,
     };
   }
 
@@ -244,6 +257,8 @@ export function getAffiliateDashboardSummary(userId: number) {
   const effectiveRole = getEffectiveAffiliateRole(user);
   const mySales = db.affiliateSales.filter(s => s.agent_id === userId);
   const verifiedCustomersCount = countDistinctVerifiedCustomers(userId);
+  const referredCount = getReferredUsers(userId).length;
+  const confirmedPurchasesCount = countReferredPaidOrders(userId);
   const requiredForManager = getMinVerifiedRequired();
   const myApplications = listMyApplications(userId);
   const openAgentRequest = myApplications.find(a => a.type === 'agent_request' && a.status === 'pending') || null;
@@ -258,11 +273,17 @@ export function getAffiliateDashboardSummary(userId: number) {
     verifiedCustomersCount >= requiredForManager &&
     !openManagerRequest;
 
+  const eligibleForAgentRequest =
+    effectiveRole === 'user' &&
+    confirmedPurchasesCount >= MIN_CONFIRMED_PURCHASES_FOR_AGENT &&
+    !openAgentRequest;
+
   return {
     effective_role: effectiveRole,
     affiliate_role: user.affiliate_role || 'user',
     referral_code: user.referral_code || null,
     parent_manager_id: user.parent_manager_id || null,
+    referred_count: referredCount,
     progress: {
       total_referrals: mySales.length,
       pending_referrals: mySales.filter(s => s.status === 'pending_verification').length,
@@ -272,6 +293,11 @@ export function getAffiliateDashboardSummary(userId: number) {
       required_for_manager: requiredForManager,
       remaining_for_manager: Math.max(0, requiredForManager - verifiedCustomersCount),
       eligible_for_manager_upgrade: eligibleForManagerUpgrade,
+      referred_count: referredCount,
+      confirmed_purchases_count: confirmedPurchasesCount,
+      required_for_agent: MIN_CONFIRMED_PURCHASES_FOR_AGENT,
+      remaining_for_agent: Math.max(0, MIN_CONFIRMED_PURCHASES_FOR_AGENT - confirmedPurchasesCount),
+      eligible_for_agent_request: eligibleForAgentRequest,
     },
     open_requests: {
       agent_request: openAgentRequest,
