@@ -19,6 +19,7 @@ import { api } from '../../services/api';
 import { AgentRequestForm } from './AgentRequestForm';
 import { ManagerUpgradeCard } from './ManagerUpgradeCard';
 import { ManagerTeamView } from './ManagerTeamView';
+import { ContractGateModal } from './ContractGateModal';
 
 const formatDate = (d) => {
   if (!d) return '—';
@@ -72,6 +73,8 @@ export function AffiliatePanelView() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [msg, setMsg] = useState({ type: '', text: '' });
+  const [contract, setContract] = useState({ required_level: null, accepted: true, checked: false });
+  const [contractModalOpen, setContractModalOpen] = useState(false);
 
   // new sale form
   const [saleForm, setSaleForm] = useState(emptyForm);
@@ -85,6 +88,14 @@ export function AffiliatePanelView() {
       const [d, r] = await Promise.all([api('/me/dashboard'), api('/referrals/my')]);
       setDash(d);
       setReferrals(r.referrals || []);
+      const c = d?.contract || null;
+      if (c && c.required_level) {
+        const needAccept = !c.accepted;
+        setContract({ required_level: c.required_level, accepted: !needAccept, checked: true });
+        if (needAccept) setContractModalOpen(true);
+      } else {
+        setContract({ required_level: null, accepted: true, checked: true });
+      }
       setError('');
     } catch (err) {
       setError(err?.message || 'دریافت اطلاعات پنل نمایندگی انجام نشد.');
@@ -175,7 +186,19 @@ export function AffiliatePanelView() {
   const referralOrigin = typeof window !== 'undefined' ? window.location.origin : '';
 
   return (
-    <div style={{ padding: '20px', maxWidth: 920, margin: '0 auto' }}>
+    <>
+      {/* پاپ‌آپ قرارداد — فقط وقتی نماینده یا مدیر فروش است و قرارداد پذیرفته نشده */}
+      {contractModalOpen && contract?.required_level && !contract.accepted && (
+        <ContractGateModal
+          level={contract.required_level}
+          onAccepted={() => {
+            setContractModalOpen(false);
+            load();
+          }}
+        />
+      )}
+
+      <div style={{ padding: '20px', maxWidth: 920, margin: '0 auto' }}>
       {/* هدر و بج نقش */}
       <div style={{ ...card, marginBottom: 16 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
@@ -397,6 +420,7 @@ export function AffiliatePanelView() {
         </>
       )}
     </div>
+  </>
   );
 }
 

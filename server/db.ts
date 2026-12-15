@@ -485,6 +485,57 @@ export interface AffiliateSettings {
   odoo_db: string;
   odoo_api_token?: string | null;
   odoo_webhook_secret?: string | null;
+  /** استثنای قرارداد (نمایندگان فعلی فعلاً مستثنا می‌مانند — تصمیم پوریا) */
+  contract_gate_exempt_until?: string | null;
+  contract_gate_exempt_user_ids?: number[];
+}
+
+/** قرارداد نمایندگی/مدیریت فروش کارویتا */
+export type AffiliateContractLevel = 'agent' | 'manager';
+
+/** پیوست نرخ پورسانت قابل تنظیم از پنل مدیریت (قرارداد به جای رقم ثابت به این پیوست ارجاع می‌دهد) */
+export interface AffiliateCommissionSettings {
+  /** درصد پورسانت نماینده فروش (سطح ۱) */
+  agent_commission_rate: number;
+  /** درصد سهم مدیر فروش (سطح ۲) از فروش کل زیرمجموعه */
+  manager_commission_rate: number;
+}
+
+export interface AffiliateContractAcceptance {
+  id: number;
+  user_id: number;
+  contract_level: AffiliateContractLevel;
+  contract_version: string;
+  contract_title: string;
+  content_hash: string;
+  party_one: {
+    company_name: string;
+    national_id: string;
+    registration_number: string;
+    address: string;
+    phone: string;
+  };
+  party_two: {
+    full_name: string;
+    national_code: string | null;
+    mobile: string;
+    email: string | null;
+    job_title: string | null;
+    company_name: string | null;
+    city: string | null;
+    address: string | null;
+    account_created_at: string | null;
+    effective_affiliate_role: string;
+  };
+  snapshot: {
+    agent_commission_rate: number;
+    manager_commission_rate: number;
+    commission_window_months: number;
+    commission_hold_days: number;
+  };
+  ip_address: string;
+  user_agent: string;
+  accepted_at: string;
 }
 
 const DB_FILE_PATH = path.join(process.cwd(), 'data', 'db.json');
@@ -507,6 +558,7 @@ class Database {
   public notifications: NotificationItem[] = [];
   public affiliateApplications: AffiliateApplication[] = [];
   public affiliateSales: AffiliateSaleRecord[] = [];
+  public affiliateContractAcceptances: AffiliateContractAcceptance[] = [];
   public affiliateSettings: AffiliateSettings = {
     min_verified_customers_for_manager: 3,
     odoo_sync_enabled: false,
@@ -514,6 +566,11 @@ class Database {
     odoo_db: process.env.ODOO_DB || '',
     odoo_api_token: process.env.ODOO_AFFILIATE_API_TOKEN || null,
     odoo_webhook_secret: process.env.ODOO_AFFILIATE_WEBHOOK_SECRET || null,
+  };
+  public affiliateCommissionSettings: AffiliateCommissionSettings = {
+    // پیوست نرخ پورسانت — قابل تغییر از پنل مدیریت (بند ۳ قرارداد)
+    agent_commission_rate: 20,
+    manager_commission_rate: 5,
   };
 
   public allocateAffiliateApplicationId(): number {
@@ -816,7 +873,9 @@ class Database {
         smsLogs: this.smsLogs,
         affiliateApplications: this.affiliateApplications,
         affiliateSales: this.affiliateSales,
+        affiliateContractAcceptances: this.affiliateContractAcceptances,
         affiliateSettings: this.affiliateSettings,
+        affiliateCommissionSettings: this.affiliateCommissionSettings,
       };
       fs.writeFileSync(DB_FILE_PATH, JSON.stringify(data, null, 2), 'utf-8');
     } catch (err) {
@@ -920,6 +979,12 @@ class Database {
           }
           if (data.affiliateSettings) {
             this.affiliateSettings = { ...this.affiliateSettings, ...data.affiliateSettings };
+          }
+          if (data.affiliateContractAcceptances && Array.isArray(data.affiliateContractAcceptances)) {
+            this.affiliateContractAcceptances = data.affiliateContractAcceptances;
+          }
+          if (data.affiliateCommissionSettings) {
+            this.affiliateCommissionSettings = { ...this.affiliateCommissionSettings, ...data.affiliateCommissionSettings };
           }
           // مهاجرت یک‌باره: کد معرفِ نمایندگان قدیمی روی خود کاربر منتقل می‌شود و
           // رکوردهای نمایندگی/پورسانت/تسویه دیگر بارگذاری نمی‌شوند (در اولین save از فایل حذف می‌شوند).

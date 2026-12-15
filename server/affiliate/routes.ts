@@ -9,6 +9,7 @@ import {
   sanitizeUserForAffiliate,
   isAgentOrManager,
   isManager,
+  getEffectiveAffiliateRole,
 } from './authService';
 import { assignParentManager, getManagerTeam } from './hierarchyService';
 import {
@@ -38,6 +39,16 @@ import {
   verifyOdooWebhookSignature,
   isOdooSyncActive,
 } from './odooAdapter';
+import {
+  buildAffiliateContract,
+  requiredContractLevelFor,
+  hasAcceptedCurrentContract,
+  recordContractAcceptance,
+  getLatestAcceptance,
+  getCommissionSettings,
+} from './contractService';
+import { AffiliateContractLevel } from '../db';
+import { getClientIp, getUserAgent } from '../auditLogger';
 
 type MiddlewareFn = (req: Request, res: Response, next: NextFunction) => any;
 
@@ -135,9 +146,79 @@ export function createAffiliateRouter(
     if (!summary) {
       return res.status(404).json({ message: 'کاربر یافت نشد.' });
     }
+    const requiredLevel = requiredContractLevelFor(user);
+    const contractAccepted = hasAcceptedCurrentContract(user, requiredLevel);
     return res.json({
       user: sanitizeUserForAffiliate(user),
       ...summary,
+      contract: {
+        required_level: requiredLevel,
+        accepted: contractAccepted,
+      },
+    });
+  });
+
+  // ============================================================================
+  // 2b. CONTRACT GATE (/api/affiliate/contract/...)
+  // قبل از نمایش پنل نمایندگی، کاربرِ دارای نقش agent/manager باید نسخه‌ی جاری
+  // قرارداد نقش خودش را پذیرفته باشد. این گیت هم سمت سرور (API های حساس ۴۰۳)
+  // و هم سمت کلاینت (پاپ‌آپ پذیرش) اعمال می‌شود.
+  // ============================================================================
+
+  // دریافت قرارداد لازم برای نقش فعلی کاربر
+  router.get('/contract/required', authMiddleware, (req: Request, res: Response) => {
+    const user = (req as any).user as User;
+    const level = requiredContractLevelFor(user);
+    return res.json({
+      required_level: level,
+      accepted: level ? hasAcceptedCurrentContract(user, level) : true,
+      latest_acceptance: level ? getLatestAcceptance(user.id, level) : null,
+    });
+  });
+
+  // دریافت متن کامل قرارداد جاری برای یک سطح
+  router.get('/contract/:level', authMiddleware, (req: Request, res: Response) => {
+    const user = (req as any).user as User;
+    const level = req.params.level as AffiliateContractLevel;
+    if (level !== 'agent' && level !== 'manager') {
+      return res.status(400).json({ code: 'INVALID_CONTRACT_LEVEL', message: 'سطح قرارداد باید agent یا manager باشد.' });
+    }
+    const effective = getEffectiveAffiliateRole(user);
+    const allowed =
+      level === 'agent' ? (effective === 'agent' || effective === 'manager' || effective === 'admin') : (effective === 'manager' || effective === 'admin');
+    if (!allowed && user.affiliate_role !== level && user.role !== 'admin') {
+      return res.status(403).json({ code: 'CONTRACT_LEVEL_FORBIDDEN', message: 'دسترسی به متن این قرارداد ندارید.' });
+    }
+    return res.json({ contract: buildAffiliateContract(user, level) });
+  });
+
+  // پذیرش قرارداد (امضای الکترونیکی)
+  router.post('/contract/:level/accept', authMiddleware, (req: Request, res: Response) => {
+    const user = (req as any).user as User;
+    const level = req.params.level as AffiliateContractLevel;
+    if (level !== 'agent' && level !== 'manager') {
+      return res.status(400).json({ code: 'INVALID_CONTRACT_LEVEL', message: 'سطح قرارداد باید agent یا manager باشد.' });
+    }
+    const result = recordContractAcceptance(user, level, getClientIp(req), getUserAgent(req));
+    if (!result.ok) {
+      return res.status(result.status).json({ code: result.code, message: result.error });
+    }
+    return res.status(201).json({
+      message: level === 'manager' ? 'قرارداد مدیر فروش کارویتا با موفقیت پذیرفته شد.' : 'قرارداد نمایندگی کارویتا با موفقیت پذیرفته شد.',
+      acceptance: result.acceptance,
+    });
+  });
+
+  // دریافت اطلاعات پذیرش / وضعیت قراردادها برای کاربر
+  router.get('/contracts/my', authMiddleware, (req: Request, res: Response) => {
+    const user = (req as any).user as User;
+    const list = (db.affiliateContractAcceptances || [])
+      .filter((a) => a.user_id === user.id)
+      .sort((x, y) => y.id - x.id);
+    return res.json({
+      commission: getCommissionSettings(),
+      contract_versions: { agent: '2.0', manager: '2.0' },
+      acceptances: list,
     });
   });
 
@@ -212,6 +293,14 @@ export function createAffiliateRouter(
       return res.status(403).json({
         code: 'AGENT_ROLE_REQUIRED',
         message: 'فقط نمایندگان تاییدشده یا مدیران فروش مجاز به ثبت مشتری و فروش هستند.',
+      });
+    }
+    // گیت قرارداد: تا پذیرش نسخه‌ی جاری، ثبت فروش/بازارهای مالی قفل است
+    const requiredLevel = requiredContractLevelFor(user);
+    if (!hasAcceptedCurrentContract(user, requiredLevel)) {
+      return res.status(403).json({
+        code: 'CONTRACT_NOT_ACCEPTED',
+        message: 'پیش از استفاده از پنل نمایندگی باید قرارداد جاری نقش خود را از بخش «پنل نمایندگی» پذیرفته باشید.',
       });
     }
 
@@ -484,6 +573,7 @@ export function createAffiliateRouter(
         odoo_db: db.affiliateSettings.odoo_db,
         odoo_api_token_set: Boolean(db.affiliateSettings.odoo_api_token),
         odoo_webhook_secret_set: Boolean(db.affiliateSettings.odoo_webhook_secret),
+        commission: getCommissionSettings(),
       },
       status: getOdooAdapterStatus(),
     });
@@ -509,10 +599,19 @@ export function createAffiliateRouter(
     if (typeof body.odoo_webhook_secret === 'string' && body.odoo_webhook_secret.trim()) {
       db.affiliateSettings.odoo_webhook_secret = body.odoo_webhook_secret.trim();
     }
+    // پیوست نرخ پورسانت (بند ۳ هر دو قرارداد) — فقط ادمین
+    const percent = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100 ? Math.round(v * 100) / 100 : null;
+    if (body.commission && typeof body.commission === 'object') {
+      const agentRate = percent(body.commission.agent_commission_rate);
+      const managerRate = percent(body.commission.manager_commission_rate);
+      if (agentRate !== null) db.affiliateCommissionSettings.agent_commission_rate = agentRate;
+      if (managerRate !== null) db.affiliateCommissionSettings.manager_commission_rate = managerRate;
+    }
     db.saveToFile();
     return res.json({
       message: 'تنظیمات ماژول نمایندگی و پل ارتباطی Odoo ذخیره شد.',
       status: getOdooAdapterStatus(),
+      commission: getCommissionSettings(),
     });
   });
 
