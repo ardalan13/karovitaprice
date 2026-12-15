@@ -248,6 +248,10 @@ export function getAffiliateDashboardSummary(userId: number) {
   const myApplications = listMyApplications(userId);
   const openAgentRequest = myApplications.find(a => a.type === 'agent_request' && a.status === 'pending') || null;
   const openManagerRequest = myApplications.find(a => a.type === 'manager_upgrade' && a.status === 'pending') || null;
+  const latestAgentRequest = myApplications.find(a => a.type === 'agent_request') || null;
+  const latestManagerRequest = myApplications.find(a => a.type === 'manager_upgrade') || null;
+  const latestRejectedAgentRequest = latestAgentRequest?.status === 'rejected' ? latestAgentRequest : null;
+  const latestRejectedManagerRequest = latestManagerRequest?.status === 'rejected' ? latestManagerRequest : null;
 
   const eligibleForManagerUpgrade =
     effectiveRole === 'agent' &&
@@ -272,6 +276,10 @@ export function getAffiliateDashboardSummary(userId: number) {
     open_requests: {
       agent_request: openAgentRequest,
       manager_upgrade: openManagerRequest,
+    },
+    rejected_requests: {
+      agent_request: latestRejectedAgentRequest,
+      manager_upgrade: latestRejectedManagerRequest,
     },
     recent_applications: myApplications.slice(0, 5),
   };

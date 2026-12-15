@@ -33,7 +33,7 @@ function FormRow({ label, required, hint, children }) {
   return (<div style={{ marginBottom: 10 }}><label style={{ display: 'block', fontSize: 13, color: '#334155', marginBottom: 4 }}>{label}{required && <span style={{ color: '#dc2626' }}> *</span>}</label>{children}{hint && <div style={{ fontSize: 12, color: '#64748b', marginTop: 4, lineHeight: 1.8 }}>{hint}</div>}</div>);
 }
 
-export function AgentRequestForm({ openRequest, onSubmitted }) {
+export function AgentRequestForm({ openRequest, rejectedRequest, onSubmitted }) {
   const [reqForm, setReqForm] = useState(emptyReqForm);
   const [nationalCard, setNationalCard] = useState(null);
   const [hasSavedCard, setHasSavedCard] = useState(false);
@@ -78,7 +78,10 @@ export function AgentRequestForm({ openRequest, onSubmitted }) {
       <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}><UserPlus size={22} color="#0284c7" /><div style={{ flex: 1 }}>
         <div style={{ fontWeight: 700, color: '#1e293b', marginBottom: 4 }}>درخواست دریافت نمایندگی کارویتا</div>
         <div style={{ fontSize: 13.5, color: '#64748b', lineHeight: 1.9 }}>با تایید مدیریت، به شبکه نمایندگان رسمی کارویتا بپیوندید؛ مشتریان خود را معرفی کنید و با تایید هر خرید، مسیر ارتقا تا سطح مدیر فروش را طی کنید.</div>
-        {openRequest ? (<div style={{ ...highlightBox, marginTop: 12, borderColor: '#fcd34d', background: '#fffbeb' }}>درخواست شما در حال بررسی توسط مدیریت است (ثبت‌شده در {formatDate(openRequest.created_at)}).</div>) : (!showReqForm && (<button style={{ ...btnPrimary, marginTop: 12 }} onClick={openFormWithPrefill}>ارسال درخواست نمایندگی</button>))}
+        {openRequest ? (<div style={{ ...highlightBox, marginTop: 12, borderColor: '#fcd34d', background: '#fffbeb' }}>درخواست شما در حال بررسی توسط مدیریت است (ثبت‌شده در {formatDate(openRequest.created_at)}).</div>) : (<>
+          {rejectedRequest ? (<div style={{ ...highlightBox, marginTop: 12, borderColor: '#fecaca', background: '#fef2f2', color: '#991b1b' }}>درخواست قبلی شما رد شد (ثبت‌شده در {formatDate(rejectedRequest.created_at)}).{rejectedRequest.admin_note ? <> دلیل: <b>{rejectedRequest.admin_note}</b></> : null}</div>) : null}
+          {!showReqForm && (<button style={{ ...btnPrimary, marginTop: 12 }} onClick={openFormWithPrefill}>{rejectedRequest ? 'ثبت درخواست مجدد' : 'ارسال درخواست نمایندگی'}</button>)}
+        </>)}
       </div></div>
       {msg.text && (<div style={{ ...alertBox, marginTop: 12, background: msg.type === 'success' ? '#f0fdf4' : '#fef2f2', color: msg.type === 'success' ? '#166534' : '#991b1b', border: `1px solid ${msg.type === 'success' ? '#bbf7d0' : '#fecaca'}` }}>{msg.text}</div>)}
       {showReqForm && !openRequest && (

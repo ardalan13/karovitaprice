@@ -119,6 +119,7 @@ export function UserPartnerView() {
   const affRole = affSummary.effective_role || affSummary.affiliate_role || 'user';
   const affOpenAgentReq = affSummary.open_requests?.agent_request || null;
   const affOpenManagerReq = affSummary.open_requests?.manager_upgrade || null;
+  const affRejectedAgentReq = affSummary.rejected_requests?.agent_request || null;
   const affProgress = affSummary.progress || {};
 
   return (
@@ -305,7 +306,7 @@ export function UserPartnerView() {
         </div>
       )}
       {affRole === 'user' && (
-        <AgentRequestForm openRequest={affOpenAgentReq} onSubmitted={load} />
+        <AgentRequestForm openRequest={affOpenAgentReq} rejectedRequest={affRejectedAgentReq} onSubmitted={load} />
       )}
 
       {affRole === 'pending_agent' && (
