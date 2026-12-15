@@ -4,6 +4,8 @@ import { ensureAgentReferralCode } from './hierarchyService';
 import { createReferralSale, countDistinctVerifiedCustomers, parseCsvSalesText } from './salesService';
 import { mapTypeToApi } from './applicationService';
 import { pushAgentToOdoo, getOdooAdapterStatus } from './odooAdapter';
+import { notifyPartnerRequestApproved, notifyPartnerRequestRejected } from '../notificationService';
+import { STANDARD_REJECTION_REASONS, getRejectionLabel } from './rejectionReasons';
 
 export function getAffiliateAdminStats() {
   const activeUsers = db.users.filter(u => !u.deleted_at);
@@ -92,6 +94,9 @@ export async function reviewAffiliateRequest(
   app.rejection_reason = adminNote ? String(adminNote).trim() : null;
   app.updated_at = now;
 
+  const requestType: 'agent' | 'manager' = app.type === 'manager_upgrade' ? 'manager' : 'agent';
+  let resolvedReason: string | null = app.rejection_reason;
+
   if (decision === 'approved') {
     if (app.type === 'agent_request') {
       user.affiliate_role = 'agent';
@@ -104,10 +109,26 @@ export async function reviewAffiliateRequest(
       ensureAgentReferralCode(user);
       void pushAgentToOdoo(user);
     }
+    notifyPartnerRequestApproved({
+      userId: user.id,
+      applicationId: app.id,
+      requestType,
+    });
   } else {
     if (app.type === 'agent_request' && user.affiliate_role === 'pending_agent') {
       user.affiliate_role = 'user';
     }
+    // اگر دلیل انتخاب‌شده کد استاندارد بود، برچسب فارسی کاربرپسند جایگزین می‌شود
+    if (app.rejection_reason && STANDARD_REJECTION_REASONS.some((r) => r.code === app.rejection_reason)) {
+      app.rejection_reason = getRejectionLabel(app.rejection_reason);
+      resolvedReason = app.rejection_reason;
+    }
+    notifyPartnerRequestRejected({
+      userId: user.id,
+      applicationId: app.id,
+      requestType,
+      reason: resolvedReason,
+    });
   }
   user.updated_at = now;
   db.saveToFile();

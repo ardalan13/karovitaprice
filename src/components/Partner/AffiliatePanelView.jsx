@@ -166,6 +166,7 @@ export function AffiliatePanelView() {
   const isManager = role === 'manager' || role === 'admin';
   const openManagerReq = dash?.open_requests?.manager_upgrade;
   const openAgentReq = dash?.open_requests?.agent_request;
+  const rejectedAgentReq = dash?.rejected_requests?.agent_request || null;
   const verifiedCount = progress.verified_customers_count || 0;
   const required = progress.required_for_manager || 3;
   const pct = Math.min(100, Math.round((verifiedCount / required) * 100));
@@ -222,7 +223,7 @@ export function AffiliatePanelView() {
 
       {/* حالت user: درخواست نمایندگی */}
       {role === 'user' && (
-        <AgentRequestForm openRequest={openAgentReq} onSubmitted={load} />
+        <AgentRequestForm openRequest={openAgentReq} rejectedRequest={rejectedAgentReq} onSubmitted={load} />
       )}
 
       {/* حالت pending_agent */}

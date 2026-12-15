@@ -19,6 +19,7 @@ import {
   getAgentApplicationPrefill,
 } from './applicationService';
 import { createReferralSale, listMyReferrals } from './salesService';
+import { STANDARD_REJECTION_REASONS } from './rejectionReasons';
 import {
   getAffiliateAdminStats,
   listAdminRequests,
@@ -341,6 +342,13 @@ export function createAffiliateRouter(
     }
     res.setHeader('Cache-Control', 'no-store');
     return res.sendFile(filePath);
+  });
+
+  router.get('/admin/rejection-reasons', authMiddleware, adminMiddleware, (_req: Request, res: Response) => {
+    return res.json({
+      count: STANDARD_REJECTION_REASONS.length,
+      reasons: STANDARD_REJECTION_REASONS.map((r) => ({ code: r.code, label: r.label, description: r.description })),
+    });
   });
 
   router.patch('/admin/requests/:id/review', authMiddleware, adminMiddleware, async (req: Request, res: Response) => {

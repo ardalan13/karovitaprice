@@ -217,3 +217,46 @@ export function notifyTicketReply(
     dedupe_key: `ticket_reply:${ticket.id}:${Date.now()}`,
   });
 }
+
+// ---------------------------------------------------------------
+// پیام‌های درخواست نمایندگی
+// ---------------------------------------------------------------
+export function notifyPartnerRequestApproved(options: {
+  userId: number;
+  applicationId: number;
+  requestType: 'agent' | 'manager';
+}): NotificationItem | null {
+  const isManager = options.requestType === 'manager';
+  return emitUserNotification(options.userId, {
+    type: 'partner_approved',
+    title: isManager ? 'ارتقا به مدیر فروش تایید شد' : 'درخواست نمایندگی شما تایید شد',
+    body: isManager
+      ? 'دسترسی مدیر فروش برای شما فعال شد. از پنل همکاری می‌توانید نمایندگان زیرمجموعه خود را مدیریت کنید.'
+      : 'به شبکه نمایندگان رسمی کارویتا خوش آمدید. کد معرف شما در پنل همکاری فعال است و می‌توانید مشتریان خود را ثبت کنید.',
+    link: '/partner',
+    priority: 'high',
+    meta: { application_id: options.applicationId },
+    dedupe_key: `partner_approved:${options.applicationId}`,
+  });
+}
+
+export function notifyPartnerRequestRejected(options: {
+  userId: number;
+  applicationId: number;
+  requestType: 'agent' | 'manager';
+  reason?: string | null;
+}): NotificationItem | null {
+  const isManager = options.requestType === 'manager';
+  const reason = options.reason ? String(options.reason).trim() : '';
+  return emitUserNotification(options.userId, {
+    type: 'partner_rejected',
+    title: isManager ? 'درخواست ارتقا به مدیر فروش رد شد' : 'درخواست نمایندگی شما رد شد',
+    body: reason
+      ? `دلیل: ${reason} می‌توانید مشکل را برطرف کنید و دوباره درخواست ثبت کنید.`
+      : 'می‌توانید اطلاعات خود را بررسی و دوباره درخواست ثبت کنید.',
+    link: '/partner',
+    priority: 'high',
+    meta: { application_id: options.applicationId, reason: reason || null },
+    dedupe_key: `partner_rejected:${options.applicationId}`,
+  });
+}

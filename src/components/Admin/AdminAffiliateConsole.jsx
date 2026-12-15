@@ -83,7 +83,8 @@ export function AdminAffiliateConsole() {
   const [referrals, setReferrals] = useState([]);
   const [refStatusFilter, setRefStatusFilter] = useState('pending');
 
-  const [rejectModal, setRejectModal] = useState({ kind: '', id: null, note: '' });
+  const [rejectModal, setRejectModal] = useState({ kind: '', id: null, note: '', reasonCode: '' });
+  const [rejectionReasons, setRejectionReasons] = useState([]);
   const [fullProfileFor, setFullProfileFor] = useState(null);
 
   const [manualSale, setManualSale] = useState(emptyManualSale);
@@ -163,7 +164,8 @@ export function AdminAffiliateConsole() {
     loadRequests();
     loadReferrals('pending');
     loadOdoo();
-  }, [loadStats, loadRequests, loadReferrals, loadOdoo]);
+    loadRejectionReasons();
+  }, [loadStats, loadRequests, loadReferrals, loadOdoo, loadRejectionReasons]);
 
   const reviewRequest = async (id, decision, note = '') => {
     try {
@@ -267,17 +269,31 @@ export function AdminAffiliateConsole() {
     }
   };
 
-  const openReject = (kind, id) => setRejectModal({ kind, id, note: '' });
+  const loadRejectionReasons = useCallback(async () => {
+    try {
+      const res = await api('/admin/rejection-reasons');
+      setRejectionReasons(res.reasons || []);
+    } catch {
+      // اگر اندپوینت در دسترس نبود، لیست خالی می‌ماند و مدیر می‌تواند دلیل دستی تایپ کند.
+      setRejectionReasons([]);
+    }
+  }, []);
+
+  const openReject = (kind, id) => setRejectModal({ kind, id, note: '', reasonCode: '' });
 
   const confirmReject = async () => {
-    const { kind, id, note } = rejectModal;
-    if (!note.trim()) {
-      flash('error', 'درج دلیل رد الزامی است.');
+    const { kind, id, note, reasonCode } = rejectModal;
+    const selected = rejectionReasons.find((r) => r.code === reasonCode);
+    const finalNote = reasonCode && reasonCode !== '__custom__'
+      ? (selected ? selected.label : note.trim())
+      : note.trim();
+    if (!finalNote) {
+      flash('error', 'انتخاب دلیل رد یا درج دلیل الزامی است.');
       return;
     }
-    setRejectModal({ kind: '', id: null, note: '' });
-    if (kind === 'request') await reviewRequest(id, 'rejected', note);
-    else if (kind === 'sale') await verifySale(id, 'rejected', note);
+    setRejectModal({ kind: '', id: null, note: '', reasonCode: '' });
+    if (kind === 'request') await reviewRequest(id, 'rejected', finalNote);
+    else if (kind === 'sale') await verifySale(id, 'rejected', finalNote);
   };
 
   const pendingAgentRequests = requests.filter((r) => r.request_type === 'BECOME_AGENT');
@@ -554,18 +570,48 @@ export function AdminAffiliateConsole() {
 
       {/* مودال رد با دلیل */}
       {rejectModal.id && (
-        <div style={modalBackdrop} onClick={() => setRejectModal({ kind: '', id: null, note: '' })}>
+        <div style={modalBackdrop} onClick={() => setRejectModal({ kind: '', id: null, note: '', reasonCode: '' })}>
           <div style={modalCard} onClick={(e) => e.stopPropagation()}>
             <div style={{ fontWeight: 700, marginBottom: 10, color: '#991b1b' }}>رد درخواست / رکورد (دلیل الزامی)</div>
-            <textarea
-              style={{ ...inputStyle, minHeight: 80 }}
-              value={rejectModal.note}
-              onChange={(e) => setRejectModal({ ...rejectModal, note: e.target.value })}
-              placeholder="دلیل رد برای نمایش به کاربر…"
-            />
+            {rejectModal.kind === 'request' ? (
+              <>
+                <label style={{ display: 'block', fontSize: 13, color: '#334155', marginBottom: 4 }}>دلیل رد (از لیست استاندارد)</label>
+                <select
+                  style={{ ...inputStyle, marginBottom: 10 }}
+                  value={rejectModal.reasonCode}
+                  onChange={(e) => setRejectModal({ ...rejectModal, reasonCode: e.target.value })}
+                >
+                  <option value="">— انتخاب دلیل رد —</option>
+                  {rejectionReasons.map((r) => (
+                    <option key={r.code} value={r.code}>{r.label}</option>
+                  ))}
+                  <option value="__custom__">دلیل دیگر (تایپ دستی)</option>
+                </select>
+                {rejectModal.reasonCode && rejectModal.reasonCode !== '__custom__' ? (
+                  <div style={{ fontSize: 12.5, color: '#64748b', marginBottom: 10, lineHeight: 1.9 }}>
+                    {rejectionReasons.find((r) => r.code === rejectModal.reasonCode)?.description}
+                  </div>
+                ) : null}
+                {rejectModal.reasonCode === '__custom__' ? (
+                  <textarea
+                    style={{ ...inputStyle, minHeight: 80 }}
+                    value={rejectModal.note}
+                    onChange={(e) => setRejectModal({ ...rejectModal, note: e.target.value })}
+                    placeholder="دلیل رد برای نمایش به کاربر…"
+                  />
+                ) : null}
+              </>
+            ) : (
+              <textarea
+                style={{ ...inputStyle, minHeight: 80 }}
+                value={rejectModal.note}
+                onChange={(e) => setRejectModal({ ...rejectModal, note: e.target.value })}
+                placeholder="دلیل رد برای نمایش به نماینده…"
+              />
+            )}
             <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
               <button style={btnDanger} onClick={confirmReject}>ثبت رد</button>
-              <button style={btnGhost} onClick={() => setRejectModal({ kind: '', id: null, note: '' })}>انصراف</button>
+              <button style={btnGhost} onClick={() => setRejectModal({ kind: '', id: null, note: '', reasonCode: '' })}>انصراف</button>
             </div>
           </div>
         </div>
