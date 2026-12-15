@@ -68,6 +68,10 @@ function paidOrdersCount(userId: number): number {
   return (db.orders || []).filter(o => o.user_id === userId && o.status === 'paid').length;
 }
 
+export function countReferredPaidOrders(referrerId: number): number {
+  return getReferredUsers(referrerId).reduce((sum, u) => sum + paidOrdersCount(u.id), 0);
+}
+
 export function maskMobile(mobile: string | null | undefined): string | null {
   if (!mobile) return null;
   return `${mobile.slice(0, 4)}***${mobile.slice(-4)}`;
