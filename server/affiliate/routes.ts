@@ -28,6 +28,7 @@ import {
   createManualAdminSale,
   importCsvSalesForAdmin,
   listAllAffiliatesForAdmin,
+  getAdminAgentFullProfile,
 } from './adminService';
 import {
   getOdooAdapterStatus,
@@ -302,6 +303,18 @@ export function createAffiliateRouter(
   router.get('/admin/affiliates', authMiddleware, adminMiddleware, (_req: Request, res: Response) => {
     const affiliates = listAllAffiliatesForAdmin();
     return res.json({ count: affiliates.length, affiliates });
+  });
+
+  router.get('/admin/affiliates/:id/full-profile', authMiddleware, adminMiddleware, (req: Request, res: Response) => {
+    const agentId = Number(req.params.id);
+    if (!Number.isInteger(agentId) || agentId < 1) {
+      return res.status(400).json({ code: 'INVALID_AGENT_ID', message: 'شناسه نماینده نامعتبر است.' });
+    }
+    const result = getAdminAgentFullProfile(agentId);
+    if (!result.ok) {
+      return res.status(result.status).json({ code: result.code, message: result.error });
+    }
+    return res.json({ profile: result.profile });
   });
 
   router.get('/admin/requests', authMiddleware, adminMiddleware, (req: Request, res: Response) => {
