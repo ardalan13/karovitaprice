@@ -1,4 +1,4 @@
-import { db, AffiliateApplicationType, AffiliateApplicationStatus, AffiliateSaleStatus } from '../db';
+import { db, AffiliateApplicationType, AffiliateApplicationStatus, AffiliateSaleStatus, User } from '../db';
 import { getEffectiveAffiliateRole, normalizeIranMobile, sanitizeUserForAffiliate } from './authService';
 import { ensureAgentReferralCode } from './hierarchyService';
 import { createReferralSale, countDistinctVerifiedCustomers, parseCsvSalesText } from './salesService';
@@ -265,4 +265,265 @@ export function listAllAffiliatesForAdmin() {
         verified_customers_count: countDistinctVerifiedCustomers(u.id),
       };
     });
+}
+
+function fullNameOf(user: User): string {
+  return [user.first_name, user.last_name].filter(Boolean).join(' ').trim() || user.name || user.mobile;
+}
+
+function moduleDetailsOf(ids?: string[] | null) {
+  const list = Array.isArray(ids) ? ids : [];
+  return list.map(id => {
+    const mod = (db.erpModules || []).find(m => m.id === id);
+    return { id, title: mod?.title || id, price: Number(mod?.price || 0), category: mod?.category || null };
+  });
+}
+
+function subscriptionProfile(userId: number) {
+  const subscriptions = (db.subscriptions || [])
+    .filter(s => Number(s.user_id) === Number(userId) && !s.deleted_at)
+    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+    .map(s => {
+      const pkg = s.package_id ? db.getPackageById(Number(s.package_id)) : undefined;
+      const order = s.order_id ? (db.orders || []).find(o => o.id === s.order_id) : undefined;
+      const modules = moduleDetailsOf(s.module_ids);
+      const moduleNames = modules.length ? modules.map(m => m.title) : ((pkg?.features || []) as string[]);
+      return {
+        id: s.id,
+        title: s.title || pkg?.name || 'اشتراک کارویتا',
+        package_id: s.package_id || null,
+        package_name: pkg?.name || null,
+        package_price: pkg?.price ?? null,
+        package_duration_days: pkg?.duration_days ?? null,
+        order_id: s.order_id || null,
+        order_number: order?.order_number || null,
+        order_amount: order ? Number(order.final_amount ?? order.amount ?? 0) : null,
+        order_status: order?.status || null,
+        source: s.source || null,
+        status: s.status || null,
+        is_active: s.is_active ?? null,
+        starts_at: s.starts_at || null,
+        expires_at: s.expires_at || null,
+        usage_limit: s.usage_limit ?? null,
+        usage_used: s.usage_used ?? null,
+        user_count: s.user_count ?? null,
+        billing_period: s.billing_period || null,
+        module_ids: Array.isArray(s.module_ids) ? s.module_ids : [],
+        module_names: moduleNames,
+        modules,
+        module_count: moduleNames.length,
+        created_at: s.created_at || null,
+      };
+    });
+  const orders = (db.orders || [])
+    .filter(o => Number(o.user_id) === Number(userId) && !o.deleted_at)
+    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+    .map(o => {
+      const pkg = o.package_id ? db.getPackageById(Number(o.package_id)) : undefined;
+      const sub = (db.subscriptions || []).find(x => x.order_id === o.id);
+      const modules = moduleDetailsOf(o.module_ids);
+      return {
+        id: o.id,
+        order_number: o.order_number || `#${o.id}`,
+        status: o.status || null,
+        amount: Number(o.final_amount ?? o.amount ?? 0),
+        subtotal: o.subtotal ?? null,
+        final_amount: o.final_amount ?? null,
+        package_id: o.package_id || null,
+        package_name: pkg?.name || null,
+        subscription_id: o.subscription_id || sub?.id || null,
+        subscription_title: sub?.title || pkg?.name || null,
+        subscription_expires_at: sub?.expires_at || null,
+        module_ids: Array.isArray(o.module_ids) ? o.module_ids : [],
+        module_names: modules.map(m => m.title),
+        modules,
+        module_count: modules.length,
+        user_count: o.user_count ?? null,
+        billing_period: o.billing_period || null,
+        order_type: o.order_type || null,
+        description: o.description || null,
+        coupon_code: o.coupon_code || null,
+        discount_amount: o.discount_amount ?? null,
+        created_at: o.created_at || null,
+        updated_at: o.updated_at || null,
+      };
+    });
+  const paidOrders = orders.filter(o => o.status === 'paid');
+  const purchasedModuleMap = new Map<string, { id: string; title: string; price: number; category: string | null }>();
+  orders.forEach(o => o.modules.forEach(m => purchasedModuleMap.set(m.id, m)));
+  subscriptions.forEach(s => s.modules.forEach(m => purchasedModuleMap.set(m.id, m)));
+  return {
+    subscriptions,
+    orders,
+    purchased_modules: [...purchasedModuleMap.values()],
+    purchased_modules_count: purchasedModuleMap.size,
+    paid_orders_count: paidOrders.length,
+    paid_orders_total: paidOrders.reduce((sum, o) => sum + Number(o.amount || 0), 0),
+    active_subscription: subscriptions.find(s => s.status === 'active') || null,
+  };
+}
+
+function personSummary(user: User) {
+  const company = db.companies.find(c => Number(c.user_id) === user.id && !c.deleted_at) || db.getCompanyByUserId(user.id);
+  const subscription = subscriptionProfile(user.id);
+  return {
+    ...sanitizeUserForAffiliate(user),
+    job_title: user.job_title || null,
+    referred_by: user.referredBy || null,
+    status: user.status || null,
+    is_active: user.is_active ?? null,
+    company: company ? {
+      id: company.id,
+      user_id: company.user_id,
+      name: company.name || null,
+      industry: company.industry || null,
+      employee_count: company.employee_count ?? null,
+      economic_code: company.economic_code || null,
+      registration_number: company.registration_number || null,
+      national_id: company.national_id || null,
+      postal_code: company.postal_code || null,
+      province: company.province || null,
+      city: company.city || null,
+      address: company.address || null,
+      phone: company.phone || null,
+      subdomain: company.subdomain || null,
+      erp_status: company.erp_status || null,
+      erp_url: company.erp_url || null,
+      created_at: company.created_at || null,
+      updated_at: company.updated_at || null,
+    } : null,
+    subscription_summary: {
+      active_subscription: subscription.active_subscription,
+      subscriptions_count: subscription.subscriptions.length,
+      orders_count: subscription.orders.length,
+      paid_orders_count: subscription.paid_orders_count,
+      paid_orders_total: subscription.paid_orders_total,
+      purchased_modules_count: subscription.purchased_modules_count,
+      purchased_module_names: subscription.purchased_modules.map(m => m.title),
+    },
+  };
+}
+
+export function getAdminAgentFullProfile(userId: number) {
+  const user = db.getUserById(userId);
+  if (!user || user.deleted_at) {
+    return { ok: false as const, status: 404, code: 'AGENT_NOT_FOUND', error: 'نماینده مورد نظر یافت نشد.' };
+  }
+
+  const company = db.companies.find(c => Number(c.user_id) === user.id && !c.deleted_at) || db.getCompanyByUserId(user.id);
+  const applications = (db.affiliateApplications || [])
+    .filter(a => Number(a.user_id) === user.id)
+    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+    .map(a => ({
+      ...a,
+      request_type: mapTypeToApi(a.type),
+      user_note: a.description || null,
+      admin_note: a.rejection_reason || null,
+      has_national_id_card: Boolean(a.has_national_id_card || user.national_id_card_path),
+      status: a.status,
+      created_at: a.created_at,
+      reviewed_at: a.reviewed_at || null,
+    }));
+
+  const cooperationReferrals = (db.users || [])
+    .filter(u => !u.deleted_at && Number(u.referredBy) === user.id)
+    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+    .map(referred => {
+      const profile = subscriptionProfile(referred.id);
+      return {
+        ...personSummary(referred),
+        referred_by: referred.referredBy || null,
+        subscriptions: profile.subscriptions,
+        orders: profile.orders,
+        purchased_modules: profile.purchased_modules,
+      };
+    });
+
+  const directSubordinates = (db.users || [])
+    .filter(u => !u.deleted_at && Number(u.parent_manager_id) === user.id && (u.affiliate_role === 'agent' || u.affiliate_role === 'manager'))
+    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+    .map(subordinate => {
+      const sales = (db.affiliateSales || []).filter(s => s.agent_id === subordinate.id);
+      return {
+        ...personSummary(subordinate),
+        parent_manager_id: subordinate.parent_manager_id || null,
+        sales_count: sales.length,
+        verified_customers_count: countDistinctVerifiedCustomers(subordinate.id),
+      };
+    });
+
+  const affiliateSales = (db.affiliateSales || [])
+    .filter(s => Number(s.agent_id) === user.id)
+    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+    .map(s => ({
+      ...s,
+      verification_status: s.status === 'pending_verification' ? 'pending' : s.status,
+      customer_phone: s.customer_mobile,
+      sale_amount: s.invoice_amount,
+      invoice_ref: s.invoice_number || null,
+    }));
+
+  const parentManager = user.parent_manager_id ? db.getUserById(Number(user.parent_manager_id)) : undefined;
+  const ownSubscription = subscriptionProfile(user.id);
+
+  return {
+    ok: true as const,
+    profile: {
+      user: {
+        ...sanitizeUserForAffiliate(user),
+        full_name: fullNameOf(user),
+        job_title: user.job_title || null,
+        referred_by: user.referredBy || null,
+        status: user.status || null,
+        is_active: user.is_active ?? null,
+        updated_at: user.updated_at || null,
+      },
+      company: company ? {
+        id: company.id,
+        user_id: company.user_id,
+        name: company.name || null,
+        industry: company.industry || null,
+        employee_count: company.employee_count ?? null,
+        economic_code: company.economic_code || null,
+        registration_number: company.registration_number || null,
+        national_id: company.national_id || null,
+        postal_code: company.postal_code || null,
+        province: company.province || null,
+        city: company.city || null,
+        address: company.address || null,
+        phone: company.phone || null,
+        subdomain: company.subdomain || null,
+        erp_status: company.erp_status || null,
+        erp_url: company.erp_url || null,
+        erp_db: company.erp_db || null,
+        erp_admin_login: company.erp_admin_login || null,
+        erp_provision_error: company.erp_provision_error || null,
+        status: company.status || null,
+        is_active: company.is_active ?? null,
+        created_at: company.created_at || null,
+        updated_at: company.updated_at || null,
+      } : null,
+      applications,
+      parent_manager: parentManager ? personSummary(parentManager) : null,
+      direct_subordinates: directSubordinates,
+      cooperation_referrals: cooperationReferrals,
+      affiliate_sales: affiliateSales,
+      subscription: ownSubscription,
+      counts: {
+        applications: applications.length,
+        cooperation_referrals: cooperationReferrals.length,
+        cooperation_purchased: cooperationReferrals.filter(r => r.subscription_summary.paid_orders_count > 0).length,
+        direct_subordinates: directSubordinates.length,
+        affiliate_sales: affiliateSales.length,
+        verified_affiliate_sales: affiliateSales.filter(s => s.status === 'verified').length,
+        pending_affiliate_sales: affiliateSales.filter(s => s.status === 'pending_verification').length,
+        distinct_verified_customers: countDistinctVerifiedCustomers(user.id),
+        subscriptions: ownSubscription.subscriptions.length,
+        orders: ownSubscription.orders.length,
+        paid_orders: ownSubscription.paid_orders_count,
+        paid_orders_total: ownSubscription.paid_orders_total,
+        purchased_modules: ownSubscription.purchased_modules_count,
+      },
+    },
+  };
 }

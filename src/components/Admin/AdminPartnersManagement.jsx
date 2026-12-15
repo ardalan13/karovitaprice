@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Users, Search, RefreshCw, AlertCircle, ShoppingBag, Eye, Link as LinkIcon } from 'lucide-react';
 import { api } from '../../services/api';
 import { ColleagueDetailsModal } from './ColleagueDetailsModal';
+import { AgentFullProfileModal } from './AgentFullProfileModal';
 
 const faNum = (n) => {
   try {
@@ -32,6 +33,7 @@ export function AdminPartnersManagement() {
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
   const [detailsFor, setDetailsFor] = useState(null);
+  const [fullProfileFor, setFullProfileFor] = useState(null);
   const timerRef = useRef(null);
 
   const load = useCallback(async (q) => {
@@ -160,14 +162,24 @@ export function AdminPartnersManagement() {
                     <td style={{ padding: '8px' }}>{faNum(r.purchased_referrals_count)}</td>
                     <td style={{ padding: '8px' }}>{formatDate(r.created_at)}</td>
                     <td style={{ padding: '8px' }}>
-                      <button
-                        type="button"
-                        className="btn-secondary"
-                        style={{ padding: '5px 10px', fontSize: '12.5px' }}
-                        onClick={() => setDetailsFor(r)}
-                      >
-                        <Eye size={14} /> جزئیات
-                      </button>
+                      <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          style={{ padding: '5px 10px', fontSize: '12.5px' }}
+                          onClick={() => setDetailsFor(r)}
+                        >
+                          <Eye size={14} /> جزئیات
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          style={{ padding: '5px 10px', fontSize: '12.5px' }}
+                          onClick={() => setFullProfileFor({ id: r.id, title: r.display_name })}
+                        >
+                          پرونده کامل
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -176,6 +188,14 @@ export function AdminPartnersManagement() {
           </div>
         )}
       </div>
+
+      {fullProfileFor?.id && (
+        <AgentFullProfileModal
+          userId={fullProfileFor.id}
+          title={fullProfileFor.title}
+          onClose={() => setFullProfileFor(null)}
+        />
+      )}
 
       {detailsFor && (
         <ColleagueDetailsModal

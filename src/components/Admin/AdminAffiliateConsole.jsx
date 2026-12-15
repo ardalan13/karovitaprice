@@ -18,6 +18,7 @@ import {
   Eye,
 } from 'lucide-react';
 import { api } from '../../services/api';
+import { AgentFullProfileModal } from './AgentFullProfileModal';
 
 const formatDate = (d) => {
   if (!d) return '—';
@@ -83,6 +84,7 @@ export function AdminAffiliateConsole() {
   const [refStatusFilter, setRefStatusFilter] = useState('pending');
 
   const [rejectModal, setRejectModal] = useState({ kind: '', id: null, note: '' });
+  const [fullProfileFor, setFullProfileFor] = useState(null);
 
   const [manualSale, setManualSale] = useState(emptyManualSale);
   const [csvForm, setCsvForm] = useState(emptyCsv);
@@ -356,7 +358,7 @@ export function AdminAffiliateConsole() {
           {pendingAgentRequests.length === 0 && !loading ? (
             <Empty text="درخواست نمایندگی در انتظار بررسی وجود ندارد." />
           ) : (
-            pendingAgentRequests.map((r) => <RequestCard key={r.id} r={r} onApprove={() => reviewRequest(r.id, 'approved')} onReject={() => openReject('request', r.id)} />)
+            pendingAgentRequests.map((r) => <RequestCard key={r.id} r={r} onApprove={() => reviewRequest(r.id, 'approved')} onReject={() => openReject('request', r.id)} onFullProfile={() => setFullProfileFor({ id: r.user_id || r.user?.id, title: r.user?.full_name || r.full_name })} />)
           )}
         </div>
       )}
@@ -430,7 +432,7 @@ export function AdminAffiliateConsole() {
           {pendingManagerRequests.length === 0 && !loading ? (
             <Empty text="درخواست ارتقایی در انتظار بررسی وجود ندارد." />
           ) : (
-            pendingManagerRequests.map((r) => <RequestCard key={r.id} r={r} onApprove={() => reviewRequest(r.id, 'approved')} onReject={() => openReject('request', r.id)} showEvidence />)
+            pendingManagerRequests.map((r) => <RequestCard key={r.id} r={r} onApprove={() => reviewRequest(r.id, 'approved')} onReject={() => openReject('request', r.id)} onFullProfile={() => setFullProfileFor({ id: r.user_id || r.user?.id, title: r.user?.full_name || r.full_name })} showEvidence />)
           )}
         </div>
       )}
@@ -546,6 +548,10 @@ export function AdminAffiliateConsole() {
         </div>
       )}
 
+      {fullProfileFor?.id && (
+        <AgentFullProfileModal userId={fullProfileFor.id} title={fullProfileFor.title} onClose={() => setFullProfileFor(null)} />
+      )}
+
       {/* مودال رد با دلیل */}
       {rejectModal.id && (
         <div style={modalBackdrop} onClick={() => setRejectModal({ kind: '', id: null, note: '' })}>
@@ -568,7 +574,7 @@ export function AdminAffiliateConsole() {
   );
 }
 
-function RequestCard({ r, onApprove, onReject, showEvidence = false }) {
+function RequestCard({ r, onApprove, onReject, onFullProfile, showEvidence = false }) {
   const u = r.user || {};
   const [showCard, setShowCard] = useState(false);
   const [cardError, setCardError] = useState('');
@@ -609,6 +615,7 @@ function RequestCard({ r, onApprove, onReject, showEvidence = false }) {
         </div>
         <div style={{ display: 'flex', gap: 6, alignItems: 'flex-start' }}>
           {showIdentity ? (<button style={btnGhost} onClick={() => { setShowCard((v) => !v); setCardError(''); }}><Eye size={14} style={{ verticalAlign: 'middle', marginLeft: 4 }} />{showCard ? 'پنهان‌کردن کارت ملی' : 'مشاهده کارت ملی'}</button>) : null}
+          {onFullProfile ? (<button style={btnGhost} onClick={onFullProfile}><Eye size={14} style={{ verticalAlign: 'middle', marginLeft: 4 }} />پرونده کامل</button>) : null}
           <button style={btnSuccessSm} onClick={onApprove}>
             <CheckCircle2 size={14} style={{ verticalAlign: 'middle', marginLeft: 4 }} />
             تایید
