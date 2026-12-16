@@ -232,6 +232,7 @@ export function AffiliatePanelView() {
 
   const referralOrigin = typeof window !== 'undefined' ? window.location.origin : '';
   const agentReferralCode = user.agent_referral_code || '';
+  const initialSalesManagerCode = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('smc') || '' : '';
   const groups = overview?.groups || [];
 
   return (
@@ -298,6 +299,7 @@ export function AffiliatePanelView() {
           requiredPurchases={progress.required_for_agent ?? 0}
           eligible={progress.eligible_for_agent_request}
           onSubmitted={load}
+          initialSalesManagerCode={initialSalesManagerCode}
         />
       )}
 

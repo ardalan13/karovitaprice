@@ -179,7 +179,7 @@ export function AdminPayoutsTab({ onFlash }) {
 
 export function CommissionSettingsTab({ onFlash }) {
   const [settings, setSettings] = useState(null);
-  const [form, setForm] = useState({ agent_commission_rate: '', manager_commission_rate: '', min_withdrawal_amount: '' });
+  const [form, setForm] = useState({ agent_commission_rate: '', manager_commission_rate: '', team_incentive_rate: 0, min_withdrawal_amount: '' });
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -192,6 +192,7 @@ export function CommissionSettingsTab({ onFlash }) {
       setForm({
         agent_commission_rate: c.agent_commission_rate ?? '',
         manager_commission_rate: c.manager_commission_rate ?? '',
+        team_incentive_rate: c.team_incentive_rate ?? 0,
         min_withdrawal_amount: c.min_withdrawal_amount ?? '',
       });
     } catch (e) {
@@ -212,6 +213,7 @@ export function CommissionSettingsTab({ onFlash }) {
         body: {
           agent_commission_rate: Number(form.agent_commission_rate),
           manager_commission_rate: Number(form.manager_commission_rate),
+          team_incentive_rate: Number(form.team_incentive_rate),
           min_withdrawal_amount: Number(form.min_withdrawal_amount),
         },
       });
@@ -239,6 +241,10 @@ export function CommissionSettingsTab({ onFlash }) {
           <div>
             <label style={{ fontSize: 12.5, color: '#475569', display: 'block', marginBottom: 4 }}>درصد پورسانت مدیر فروش از فروش زیرمجموعه (٪)</label>
             <input type="number" step="0.01" min="0" max="100" style={inputStyle} value={form.manager_commission_rate} onChange={(e) => setForm({ ...form, manager_commission_rate: e.target.value })} required />
+          </div>
+          <div>
+            <label style={{ fontSize: 12.5, color: '#475569', display: 'block', marginBottom: 4 }}>پاداش تیمی افزوده به پورسانت نماینده زیرمجموعه (٪)</label>
+            <input type="number" step="0.01" min="0" max="100" style={inputStyle} value={form.team_incentive_rate} onChange={(e) => setForm({ ...form, team_incentive_rate: e.target.value })} required />
           </div>
           <div>
             <label style={{ fontSize: 12.5, color: '#475569', display: 'block', marginBottom: 4 }}>حداقل مبلغ درخواست تسویه (تومان)</label>

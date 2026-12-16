@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Crown, Users } from 'lucide-react';
+import { Copy, Crown, Link2, Users } from 'lucide-react';
 import { api } from '../../services/api';
 
 const faNum = (n) => {
@@ -16,6 +16,19 @@ const card = {
   borderRadius: 14,
   padding: '18px 20px',
   boxShadow: '0 1px 2px rgba(15,23,42,0.04)',
+};
+
+const btnGhost = {
+  background: '#fff',
+  color: '#3730a3',
+  border: '1px solid #c7d2fe',
+  borderRadius: 8,
+  padding: '6px 12px',
+  fontSize: 12.5,
+  fontWeight: 600,
+  cursor: 'pointer',
+  display: 'inline-flex',
+  alignItems: 'center',
 };
 
 const tableStyle = {
@@ -43,14 +56,17 @@ const td = {
 
 export function ManagerTeamView() {
   const [team, setTeam] = useState([]);
+  const [myCode, setMyCode] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [copied, setCopied] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
       const res = await api('/affiliate/manager/team');
       setTeam(Array.isArray(res?.team) ? res.team : []);
+      setMyCode(res?.my_code || '');
       setError('');
     } catch (err) {
       setError(err?.message || 'دریافت فهرست تیم انجام نشد.');
@@ -63,12 +79,52 @@ export function ManagerTeamView() {
     load();
   }, [load]);
 
+  const copyText = async (text, key) => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+    setCopied(key);
+    setTimeout(() => setCopied(''), 1500);
+  };
+
+  const inviteLink = myCode && typeof window !== 'undefined'
+    ? `${window.location.origin}/dashboard?tab=affiliate&smc=${encodeURIComponent(myCode)}`
+    : '';
+
   return (
     <div style={{ ...card, marginBottom: 16, borderColor: '#c7d2fe' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
         <Crown size={20} color="#b45309" />
         <div style={{ fontWeight: 700, color: '#1e293b' }}>سطح ۲: مدیر فروش کارویتا — تیم من</div>
       </div>
+
+      {myCode ? (
+        <div style={{ border: '1px solid #e0e7ff', background: '#eef2ff', borderRadius: 10, padding: '12px 14px', marginBottom: 12 }}>
+          <div style={{ fontSize: 13, fontWeight: 700, color: '#3730a3', marginBottom: 6 }}>کد معرف اختصاصی جذب نماینده</div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <code dir="ltr" style={{ fontSize: 15, fontWeight: 800, color: '#312e81', background: '#fff', border: '1px solid #c7d2fe', borderRadius: 8, padding: '4px 10px' }}>{myCode}</code>
+            <button type="button" style={btnGhost} onClick={() => copyText(myCode, 'code')}>
+              <Copy size={14} style={{ verticalAlign: 'middle', marginLeft: 4 }} />{copied === 'code' ? 'کپی شد!' : 'کپی کد'}
+            </button>
+            {inviteLink ? (
+              <button type="button" style={btnGhost} onClick={() => copyText(inviteLink, 'link')}>
+                <Link2 size={14} style={{ verticalAlign: 'middle', marginLeft: 4 }} />{copied === 'link' ? 'کپی شد!' : 'کپی لینک دعوت'}
+              </button>
+            ) : null}
+          </div>
+          <div style={{ fontSize: 12, color: '#4338ca', marginTop: 6, lineHeight: 1.8 }}>
+            کد را به نماینده جدید بدهید تا در فرم «درخواست نمایندگی» وارد کند؛ پس از تایید، به‌صورت خودکار به تیم شما متصل می‌شود.
+          </div>
+        </div>
+      ) : null}
+
       <div style={{ fontSize: 13.5, color: '#475569', lineHeight: 1.9, marginBottom: 10 }}>
         نمایندگان زیرمجموعه شما و عملکرد فروش هر کدام.
       </div>

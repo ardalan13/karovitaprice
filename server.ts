@@ -10,6 +10,7 @@ import { globalApiLimiter } from './server/rateLimiters';
 import { getHealthStatus } from './server/healthCheck';
 import { startNotificationScheduler } from './server/notificationScheduler';
 import { backfillAgentReferralCodes, migrateLegacyAgentAttributions } from './server/affiliate/hierarchyService';
+import { backfillSalesManagerCodes } from './server/affiliate/managerCodeService';
 import { dedupeNationalCodes } from './server/nationalCodeService';
 
 async function startServer() {
@@ -22,6 +23,15 @@ async function startServer() {
     }
   } catch (err: any) {
     console.warn('[DB Migration] agent referral code backfill failed:', err?.message || err);
+  }
+
+  try {
+    const { assigned, total } = backfillSalesManagerCodes();
+    if (assigned > 0) {
+      console.log(`[DB Migration] sales manager codes assigned: ${assigned}/${total}`);
+    }
+  } catch (err: any) {
+    console.warn('[DB Migration] sales manager code backfill failed:', err?.message || err);
   }
 
   try {

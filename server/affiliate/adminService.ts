@@ -1,6 +1,7 @@
 import { db, AffiliateApplication, AffiliateApplicationType, AffiliateApplicationStatus, AffiliateSaleStatus, User } from '../db';
 import { getEffectiveAffiliateRole, normalizeIranMobile, sanitizeUserForAffiliate } from './authService';
 import { ensureAgentReferralCode } from './hierarchyService';
+import { ensureSalesManagerCode, isActiveSalesManager } from './managerCodeService';
 import { createReferralSale, countDistinctVerifiedCustomers, parseCsvSalesText } from './salesService';
 import { settleCommissionsForSale, reverseCommissionsForSale } from './walletService';
 import { mapTypeToApi } from './applicationService';
@@ -66,6 +67,16 @@ export function listAdminRequests(filter?: { type?: string; status?: string }) {
         admin_note: a.rejection_reason || null,
         user: user ? sanitizeUserForAffiliate(user) : null,
         current_verified_customers_count: countDistinctVerifiedCustomers(a.user_id),
+        sales_manager_id: a.sales_manager_id || null,
+        sales_manager: a.sales_manager_id ? (() => {
+          const m = db.getUserById(Number(a.sales_manager_id));
+          return m ? {
+            id: m.id,
+            full_name: [m.first_name, m.last_name].filter(Boolean).join(' ') || m.name || m.mobile,
+            sales_manager_code: m.sales_manager_code || null,
+            phone: m.mobile,
+          } : null;
+        })() : null,
       };
     });
 }
@@ -104,11 +115,19 @@ export async function reviewAffiliateRequest(
       user.affiliate_role = 'agent';
       user.affiliate_approved_at = now;
       ensureAgentReferralCode(user);
+      // اتصال خودکار به مدیر فروشی که کد او در فرم درخواست وارد شده بود
+      if (app.sales_manager_id) {
+        const manager = db.getUserById(Number(app.sales_manager_id));
+        if (manager && manager.id !== user.id && isActiveSalesManager(manager)) {
+          user.parent_manager_id = manager.id;
+        }
+      }
       void pushAgentToOdoo(user);
     } else if (app.type === 'manager_upgrade') {
       user.affiliate_role = 'manager';
       user.affiliate_approved_at = user.affiliate_approved_at || now;
       ensureAgentReferralCode(user);
+      ensureSalesManagerCode(user);
       void pushAgentToOdoo(user);
     }
     notifyPartnerRequestApproved({
@@ -192,7 +211,7 @@ export function listAdminAffiliatesDirectory(filter?: { role?: string; outcome?:
       if (outcomeFilter !== 'rejected' && roleFilter && !(role === roleFilter)) return false;
 
       if (search) {
-        const hay = [u.first_name, u.last_name, u.name, u.mobile, u.email, u.referral_code, u.national_code]
+        const hay = [u.first_name, u.last_name, u.name, u.mobile, u.email, u.referral_code, u.agent_referral_code, u.sales_manager_code, u.national_code]
           .filter(Boolean)
           .join(' ')
           .toLowerCase();
@@ -209,8 +228,12 @@ export function listAdminAffiliatesDirectory(filter?: { role?: string; outcome?:
         return latestReviewed;
       })();
       const applications = db.affiliateApplications.filter(a => a.user_id === u.id).length;
+      const parentManager = u.parent_manager_id ? db.getUserById(Number(u.parent_manager_id)) : undefined;
       return {
         ...sanitizeUserForAffiliate(u),
+        parent_manager_name: parentManager
+          ? ([parentManager.first_name, parentManager.last_name].filter(Boolean).join(' ') || parentManager.name || parentManager.mobile)
+          : null,
         outcome: latestRejected ? 'rejected' : 'approved',
         outcome_reason: latestRejected ? latestRejected.rejection_reason || null : null,
         outcome_reviewed_at: latestRejected ? latestRejected.reviewed_at || null : null,

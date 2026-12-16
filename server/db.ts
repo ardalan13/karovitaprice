@@ -37,7 +37,10 @@ export interface User {
   agent_referred_by?: number | null;
   // فیلدهای ماژول نمایندگی و فروش (Affiliate & Reseller MVP)
   affiliate_role?: 'user' | 'pending_agent' | 'agent' | 'manager' | null;
+  // مدیر فروش بالاسری که این نماینده را جذب کرده / به او متصل است
   parent_manager_id?: number | null;
+  // کد معرف اختصاصی جذب نماینده برای مدیران فروش (یکتا، مجزا از سایر کدها)
+  sales_manager_code?: string | null;
   affiliate_city?: string | null;
   affiliate_activity?: string | null;
   national_id_card_path?: string | null;
@@ -450,6 +453,10 @@ export interface AffiliateApplication {
   city?: string | null;
   activity_field?: string | null;
   description?: string | null;
+  /** کد معرف مدیر فروش واردشده در فرم (مقدار خام کاربر) */
+  sales_manager_code?: string | null;
+  /** شناسه مدیر فروشی که این درخواست به او متصل می‌شود (پس از تایید) */
+  sales_manager_id?: number | null;
   evidence_sale_ids?: number[];
   qualification_snapshot?: Array<{
     sale_id: number;
@@ -515,6 +522,7 @@ export interface AffiliateCommissionSettings {
   agent_commission_rate: number;
   /** درصد سهم مدیر فروش (سطح ۲) از فروش کل زیرمجموعه */
   manager_commission_rate: number;
+  team_incentive_rate?: number;
   /** حداقل مبلغ مجاز برای ثبت درخواست تسویه (تومان) */
   min_withdrawal_amount?: number;
 }
@@ -658,6 +666,7 @@ class Database {
     // پیوست نرخ پورسانت — قابل تغییر از پنل مدیریت (بند ۳ قرارداد)
     agent_commission_rate: 20,
     manager_commission_rate: 5,
+    team_incentive_rate: 0,
     min_withdrawal_amount: 100000,
   };
 
