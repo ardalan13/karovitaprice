@@ -1,0 +1,275 @@
+.wallet-tab {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+  min-width: 0;
+  color: #1e293b;
+}
+
+.wallet-tab__heading,
+.wallet-tab__section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.wallet-tab__heading h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.wallet-tab__heading p,
+.wallet-tab__modal-head p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: #64748b;
+}
+
+.wallet-tab__actions,
+.wallet-tab__modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.wallet-tab__actions button,
+.wallet-tab__modal-actions button {
+  justify-content: center;
+}
+
+.wallet-tab :is(button, input, [tabindex]):focus-visible {
+  outline: 2px solid #0870d1;
+  outline-offset: 2px;
+}
+
+.wallet-tab__card,
+.wallet-tab__stat,
+.wallet-tab__modal {
+  box-sizing: border-box;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+}
+
+.wallet-tab__card {
+  min-width: 0;
+  padding: clamp(14px, 3vw, 24px);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.02);
+}
+
+.wallet-tab__section-title,
+.wallet-tab__modal-head h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  color: #1e293b;
+}
+
+.wallet-tab__balances {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.wallet-tab__stat {
+  padding: 14px;
+  color: #64748b;
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.wallet-tab__stat strong {
+  display: block;
+  margin-top: 4px;
+  font-size: 17px;
+  font-weight: 800;
+}
+
+.wallet-tab__stat small,
+.wallet-tab__hint {
+  font-size: 11.5px;
+  color: #64748b;
+}
+
+.wallet-tab__section-meta,
+.wallet-tab__commission {
+  font-size: 12.5px;
+  color: #64748b;
+}
+
+.wallet-tab__commission {
+  margin-top: 14px;
+  line-height: 1.8;
+}
+
+.wallet-tab__alert,
+.wallet-tab__loading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.wallet-tab__alert {
+  border: 1px solid;
+  border-radius: 8px;
+  padding: 12px 16px;
+}
+
+.wallet-tab__alert svg {
+  flex-shrink: 0;
+}
+
+.wallet-tab__loading {
+  justify-content: center;
+  padding: 36px 20px;
+  color: #64748b;
+}
+
+.wallet-tab__empty {
+  padding: 36px 20px;
+  text-align: center;
+  color: #94a3b8;
+}
+
+.wallet-tab__empty svg {
+  display: block;
+  margin: 0 auto 10px;
+}
+
+.wallet-tab__empty p {
+  margin: 0;
+  font-size: 13.5px;
+}
+
+.wallet-tab__table-wrap {
+  margin-top: 16px;
+  overflow-x: auto;
+}
+
+.wallet-tab__table {
+  width: 100%;
+  min-width: 540px;
+  border-collapse: collapse;
+  text-align: right;
+  font-size: 13px;
+}
+
+.wallet-tab__table thead tr {
+  background: #f8fafc;
+  color: #475569;
+  border-bottom: 2px solid #e2e8f0;
+}
+
+.wallet-tab__table th {
+  padding: 12px 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.wallet-tab__table tbody tr {
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.wallet-tab__table td {
+  padding: 14px;
+}
+
+.wallet-tab__table .wallet-tab__amount,
+.wallet-tab__date {
+  white-space: nowrap;
+}
+
+.wallet-tab__amount {
+  color: #0870d1;
+  font-weight: 700;
+}
+
+.wallet-tab__date,
+.wallet-tab__muted {
+  color: #64748b;
+}
+
+.wallet-tab__hold {
+  display: inline-flex;
+  margin-inline-start: 6px;
+  color: #92400e;
+}
+
+.wallet-tab__desc {
+  color: #475569;
+  overflow-wrap: anywhere;
+}
+
+.wallet-tab__tracking {
+  direction: ltr;
+  font-family: monospace;
+}
+
+.wallet-tab__overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(15, 23, 42, 0.65);
+}
+
+.wallet-tab__modal {
+  width: 100%;
+  max-width: 480px;
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  padding: clamp(16px, 4vw, 24px);
+  box-shadow: 0 20px 25px -5px rgba(15, 23, 42, 0.15);
+}
+
+.wallet-tab__modal-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.wallet-tab__modal-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 40px;
+  height: 40px;
+  border-radius: 50%;
+  color: #0870d1;
+  background: #eff6ff;
+}
+
+.wallet-tab__modal-actions {
+  justify-content: flex-end;
+}
+
+@media (max-width: 600px) {
+  .wallet-tab {
+    gap: 16px;
+  }
+
+  .wallet-tab__actions {
+    width: 100%;
+  }
+
+  .wallet-tab__actions button {
+    flex: 1 1 auto;
+  }
+
+  .wallet-tab__table td,
+  .wallet-tab__table th {
+    padding: 10px 12px;
+  }
+}

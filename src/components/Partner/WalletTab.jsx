@@ -1,48 +1,44 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Wallet, RefreshCw, AlertCircle, Clock } from 'lucide-react';
+import { Wallet, RefreshCw, AlertCircle, Clock, Receipt, CreditCard } from 'lucide-react';
 import { api } from '../../services/api';
+import './WalletTab.css';
 
 const faNum = (n) => Number(n || 0).toLocaleString('fa-IR');
 const faMoney = (n) => `${faNum(n)} تومان`;
 
-const card = {
-  background: '#ffffff',
-  border: '1px solid #e2e8f0',
-  borderRadius: 14,
-  padding: '18px 20px',
-  boxShadow: '0 1px 2px rgba(15,23,42,0.04)',
-};
-
 const btnPrimary = {
-  background: '#0284c7',
+  background: '#0870d1',
   color: '#ffffff',
   border: 'none',
-  borderRadius: 10,
-  padding: '9px 18px',
-  fontSize: 13.5,
+  borderRadius: 8,
+  padding: '10px 18px',
+  fontSize: 13,
   fontWeight: 700,
   cursor: 'pointer',
 };
 
 const btnGhost = {
-  background: 'transparent',
+  background: '#ffffff',
   color: '#334155',
-  border: '1px solid #e2e8f0',
-  borderRadius: 10,
-  padding: '7px 14px',
-  fontSize: 13,
+  border: '1px solid #cbd5e1',
+  borderRadius: 8,
+  padding: '8px 14px',
+  fontSize: 12.5,
+  fontWeight: 600,
   cursor: 'pointer',
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: 6,
 };
 
-const btnSuccess = { ...btnPrimary, background: '#16a34a' };
 const btnDisabled = { ...btnPrimary, background: '#94a3b8', cursor: 'not-allowed' };
 
 const badgeStyle = {
   display: 'inline-flex',
   alignItems: 'center',
-  padding: '5px 12px',
-  borderRadius: 999,
-  fontSize: 12.5,
+  padding: '4px 10px',
+  borderRadius: 16,
+  fontSize: 11.5,
   fontWeight: 700,
   whiteSpace: 'nowrap',
 };
@@ -50,12 +46,23 @@ const badgeStyle = {
 const inputStyle = {
   width: '100%',
   border: '1px solid #e2e8f0',
-  borderRadius: 10,
+  borderRadius: 8,
   padding: '9px 12px',
-  fontSize: 13.5,
+  fontSize: 13,
   fontFamily: 'inherit',
   boxSizing: 'border-box',
+  background: '#ffffff',
 };
+
+const labelStyle = {
+  fontSize: 12.5,
+  fontWeight: 600,
+  color: '#475569',
+  display: 'block',
+  marginBottom: 6,
+};
+
+const fieldStyle = { marginBottom: 14 };
 
 const TX_TYPES = {
   DIRECT_COMMISSION: 'پورسانت فروش مستقیم',
@@ -143,8 +150,8 @@ export function WalletTab() {
 
   if (loading) {
     return (
-      <div style={{ textAlign: 'center', padding: 40, color: '#64748b' }}>
-        <RefreshCw size={18} /> در حال بارگذاری کیف پول…
+      <div className="wallet-tab wallet-tab__loading" dir="rtl" role="status">
+        <RefreshCw size={18} aria-hidden="true" /> در حال بارگذاری کیف پول…
       </div>
     );
   }
@@ -159,95 +166,102 @@ export function WalletTab() {
   const canRequest = available >= minWithdrawal;
 
   return (
-    <div style={{ maxWidth: 900, margin: '0 auto' }}>
-      <div style={{ ...card, marginBottom: 16 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
-          <Wallet size={24} color="#0284c7" />
-          <h3 style={{ margin: 0, fontSize: 17, fontWeight: 700, color: '#1e293b' }}>کیف پول من</h3>
+    <div className="wallet-tab" dir="rtl">
+      <div className="wallet-tab__heading">
+        <div>
+          <h2><Wallet size={22} color="#0870d1" /> کیف پول من</h2>
+          <p>مشاهده موجودی، تراکنش‌ها و درخواست‌های تسویه</p>
         </div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
-          <div style={{ ...card, background: '#f0fdf4', borderColor: '#bbf7d0' }}>
-            <div style={{ fontSize: 12, color: '#166534', marginBottom: 4 }}>موجودی قابل برداشت</div>
-            <div style={{ fontSize: 20, fontWeight: 700, color: '#166534' }}>{faMoney(available)}</div>
+        <div className="wallet-tab__actions">
+          <button type="button" style={canRequest ? btnPrimary : btnDisabled} onClick={() => setShowPayoutModal(true)} disabled={!canRequest}>
+            درخواست تسویه حساب
+          </button>
+          <button type="button" style={btnGhost} onClick={loadWallet}>
+            <RefreshCw size={14} /> بروزرسانی
+          </button>
+        </div>
+      </div>
+
+      <div className="wallet-tab__card">
+        <h3 className="wallet-tab__section-title">خلاصه کیف پول</h3>
+        <div className="wallet-tab__balances">
+          <div className="wallet-tab__stat">
+            موجودی قابل برداشت
+            <strong className="wallet-tab__amount">{faMoney(available)}</strong>
           </div>
-          <div style={{ ...card, background: '#fef3c7', borderColor: '#fcd34d' }}>
-            <div style={{ fontSize: 12, color: '#92400e', marginBottom: 4 }}>در انتظار دوره ۱۴ روزه</div>
-            <div style={{ fontSize: 18, fontWeight: 600, color: '#92400e' }}>{faMoney(pending)}</div>
+          <div className="wallet-tab__stat">
+            در انتظار دوره ۱۴ روزه
+            <strong>{faMoney(pending)}</strong>
           </div>
-          <div style={{ ...card, background: '#e0e7ff', borderColor: '#c7d2fe' }}>
-            <div style={{ fontSize: 12, color: '#3730a3', marginBottom: 4 }}>در انتظار تسویه</div>
-            <div style={{ fontSize: 18, fontWeight: 600, color: '#3730a3' }}>{faMoney(locked)}</div>
+          <div className="wallet-tab__stat">
+            در انتظار تسویه
+            <strong>{faMoney(locked)}</strong>
           </div>
-          <div style={{ ...card, background: '#f1f5f9', borderColor: '#cbd5e1' }}>
-            <div style={{ fontSize: 12, color: '#475569', marginBottom: 4 }}>کل درآمد کسب‌شده</div>
-            <div style={{ fontSize: 18, fontWeight: 600, color: '#475569' }}>{faMoney(totalEarned)}</div>
-            <div style={{ fontSize: 11.5, color: '#64748b', marginTop: 4 }}>تسویه‌شده: {faMoney(totalWithdrawn)}</div>
+          <div className="wallet-tab__stat">
+            کل درآمد کسب‌شده
+            <strong>{faMoney(totalEarned)}</strong>
+            <small>تسویه‌شده: {faMoney(totalWithdrawn)}</small>
           </div>
         </div>
-        <div style={{ fontSize: 12.5, color: '#64748b', marginTop: 10 }}>
+        <div className="wallet-tab__commission">
           نرخ پورسانت فعلی: نماینده {faNum(commission.agent_commission_rate ?? 0)}٪ | مدیر فروش {faNum(commission.manager_commission_rate ?? 0)}٪ | حداقل برداشت {faMoney(minWithdrawal)}
         </div>
       </div>
 
-      <div style={{ display: 'flex', gap: 8, marginBottom: 14, flexWrap: 'wrap' }}>
-        <button style={canRequest ? btnSuccess : btnDisabled} onClick={() => setShowPayoutModal(true)} disabled={!canRequest}>
-          درخواست تسویه حساب
-        </button>
-        <button style={btnGhost} onClick={loadWallet}>
-          <RefreshCw size={14} /> بروزرسانی
-        </button>
-      </div>
-
       {!canRequest && available > 0 && (
-        <div style={{ ...card, marginBottom: 12, background: '#fffbeb', borderColor: '#fcd34d' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <AlertCircle size={18} color="#92400e" />
-            <span style={{ color: '#92400e', fontSize: 14 }}>حداقل برداشت {faMoney(minWithdrawal)} است. موجودی قابل برداشت فعلی: {faMoney(available)}</span>
-          </div>
+        <div className="wallet-tab__alert" style={{ background: '#fffbeb', borderColor: '#fcd34d', color: '#92400e' }}>
+          <AlertCircle size={18} />
+          <span>حداقل برداشت {faMoney(minWithdrawal)} است. موجودی قابل برداشت فعلی: {faMoney(available)}</span>
         </div>
       )}
 
       {msg.text && (
-        <div style={{ ...card, marginBottom: 12, background: msg.type === 'error' ? '#fef2f2' : '#f0fdf4', borderColor: msg.type === 'error' ? '#fecaca' : '#bbf7d0', color: msg.type === 'error' ? '#991b1b' : '#166534' }}>
-          {msg.text}
+        <div className="wallet-tab__alert" style={{ background: msg.type === 'error' ? '#fef2f2' : '#ecfdf5', borderColor: msg.type === 'error' ? '#fecaca' : '#a7f3d0', color: msg.type === 'error' ? '#991b1b' : '#065f46' }}>
+          <span>{msg.text}</span>
         </div>
       )}
 
-      <div style={{ ...card, marginBottom: 16 }}>
-        <h4 style={{ margin: '0 0 10px', fontSize: 15, fontWeight: 600, color: '#1e293b' }}>تاریخچه تراکنش‌ها</h4>
+      <div className="wallet-tab__card">
+        <div className="wallet-tab__section-head">
+          <h3 className="wallet-tab__section-title">تاریخچه تراکنش‌ها</h3>
+          <span className="wallet-tab__section-meta">{faNum(txs.length)} تراکنش</span>
+        </div>
         {txs.length === 0 ? (
-          <div style={{ textAlign: 'center', padding: 20, color: '#64748b' }}>هنوز تراکنشی ثبت نشده است.</div>
+          <div className="wallet-tab__empty">
+            <Receipt size={36} color="#cbd5e1" />
+            <p>هنوز تراکنشی ثبت نشده است.</p>
+          </div>
         ) : (
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+          <div className="wallet-tab__table-wrap">
+            <table className="wallet-tab__table">
               <thead>
-                <tr style={{ background: '#f8fafc' }}>
-                  <th style={{ padding: '8px 10px', textAlign: 'right', borderBottom: '1px solid #e2e8f0' }}>تاریخ</th>
-                  <th style={{ padding: '8px 10px', textAlign: 'right', borderBottom: '1px solid #e2e8f0' }}>نوع</th>
-                  <th style={{ padding: '8px 10px', textAlign: 'right', borderBottom: '1px solid #e2e8f0' }}>مبلغ</th>
-                  <th style={{ padding: '8px 10px', textAlign: 'right', borderBottom: '1px solid #e2e8f0' }}>درصد</th>
-                  <th style={{ padding: '8px 10px', textAlign: 'right', borderBottom: '1px solid #e2e8f0' }}>توضیح</th>
+                <tr>
+                  <th>تاریخ</th>
+                  <th>نوع</th>
+                  <th>مبلغ</th>
+                  <th>درصد</th>
+                  <th>توضیح</th>
                 </tr>
               </thead>
               <tbody>
                 {txs.slice(0, 25).map((t) => {
                   const isWithdraw = String(t.type || '').startsWith('WITHDRAWAL');
-                  const color = t.type === 'WITHDRAWAL_COMPLETED' ? '#166534' : t.type === 'WITHDRAWAL_REFUND' ? '#dc2626' : isWithdraw ? '#92400e' : '#0284c7';
+                  const color = t.type === 'WITHDRAWAL_COMPLETED' ? '#166534' : t.type === 'WITHDRAWAL_REFUND' ? '#dc2626' : isWithdraw ? '#92400e' : '#0870d1';
                   const pendingHold = t.available_at && new Date(t.available_at).getTime() > Date.now() && String(t.type).endsWith('COMMISSION');
                   return (
-                    <tr key={t.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                      <td style={{ padding: '8px 10px', fontSize: 12, color: '#64748b', textAlign: 'right' }}>
+                    <tr key={t.id}>
+                      <td className="wallet-tab__date">
                         {t.created_at ? new Date(t.created_at).toLocaleDateString('fa-IR') : '—'}
                       </td>
-                      <td style={{ padding: '8px 10px', textAlign: 'right' }}>
+                      <td>
                         <span style={{ color }}>{TX_TYPES[t.type] || t.type}</span>
-                        {pendingHold && <span title={`قابل برداشت از ${new Date(t.available_at).toLocaleDateString('fa-IR')}`} style={{ marginRight: 6, color: '#92400e' }}><Clock size={12} /></span>}
+                        {pendingHold && <span title={`قابل برداشت از ${new Date(t.available_at).toLocaleDateString('fa-IR')}`} className="wallet-tab__hold"><Clock size={12} /></span>}
                       </td>
-                      <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: 500 }}>{faMoney(t.amount)}</td>
-                      <td style={{ padding: '8px 10px', textAlign: 'right' }}>{t.percentage_applied != null ? `${faNum(t.percentage_applied)}٪` : '—'}</td>
-                      <td style={{ padding: '8px 10px', fontSize: 12, color: '#475569' }}>
+                      <td className="wallet-tab__amount">{faMoney(t.amount)}</td>
+                      <td>{t.percentage_applied != null ? `${faNum(t.percentage_applied)}٪` : '—'}</td>
+                      <td className="wallet-tab__desc">
                         {t.description || '—'}
-                        {t.source_agent_name ? <span style={{ color: '#64748b' }}> (از فروش {t.source_agent_name})</span> : null}
+                        {t.source_agent_name ? <span className="wallet-tab__muted"> (از فروش {t.source_agent_name})</span> : null}
                       </td>
                     </tr>
                   );
@@ -258,32 +272,38 @@ export function WalletTab() {
         )}
       </div>
 
-      <div style={{ ...card }}>
-        <h4 style={{ margin: '0 0 10px', fontSize: 15, fontWeight: 600, color: '#1e293b' }}>درخواست‌های تسویه من</h4>
+      <div className="wallet-tab__card">
+        <div className="wallet-tab__section-head">
+          <h3 className="wallet-tab__section-title">درخواست‌های تسویه من</h3>
+          <span className="wallet-tab__section-meta">{faNum(payouts.length)} درخواست</span>
+        </div>
         {payouts.length === 0 ? (
-          <div style={{ textAlign: 'center', padding: 16, color: '#64748b' }}>هنوز درخواست تسویه‌ای ثبت نکرده‌اید.</div>
+          <div className="wallet-tab__empty">
+            <CreditCard size={36} color="#cbd5e1" />
+            <p>هنوز درخواست تسویه‌ای ثبت نکرده‌اید.</p>
+          </div>
         ) : (
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+          <div className="wallet-tab__table-wrap">
+            <table className="wallet-tab__table">
               <thead>
-                <tr style={{ background: '#f8fafc' }}>
-                  <th style={{ padding: '8px 10px', textAlign: 'right', borderBottom: '1px solid #e2e8f0' }}>تاریخ</th>
-                  <th style={{ padding: '8px 10px', textAlign: 'right', borderBottom: '1px solid #e2e8f0' }}>مبلغ</th>
-                  <th style={{ padding: '8px 10px', textAlign: 'right', borderBottom: '1px solid #e2e8f0' }}>وضعیت</th>
-                  <th style={{ padding: '8px 10px', textAlign: 'right', borderBottom: '1px solid #e2e8f0' }}>کد رهگیری</th>
-                  <th style={{ padding: '8px 10px', textAlign: 'right', borderBottom: '1px solid #e2e8f0' }}>یادداشت</th>
+                <tr>
+                  <th>تاریخ</th>
+                  <th>مبلغ</th>
+                  <th>وضعیت</th>
+                  <th>کد رهگیری</th>
+                  <th>یادداشت</th>
                 </tr>
               </thead>
               <tbody>
                 {payouts.map((p) => {
                   const st = PAYOUT_STATUS[p.status] || PAYOUT_STATUS.pending;
                   return (
-                    <tr key={p.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                      <td style={{ padding: '8px 10px', fontSize: 12, color: '#64748b', textAlign: 'right' }}>{p.created_at ? new Date(p.created_at).toLocaleDateString('fa-IR') : '—'}</td>
-                      <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: 500 }}>{faMoney(p.amount)}</td>
-                      <td style={{ padding: '8px 10px', textAlign: 'right' }}><span style={{ ...badgeStyle, background: st.bg, color: st.color }}>{st.label}</span></td>
-                      <td style={{ padding: '8px 10px', textAlign: 'right', direction: 'ltr' }}>{p.tracking_code || '—'}</td>
-                      <td style={{ padding: '8px 10px', fontSize: 12, color: '#475569' }}>{p.admin_note || '—'}</td>
+                    <tr key={p.id}>
+                      <td className="wallet-tab__date">{p.created_at ? new Date(p.created_at).toLocaleDateString('fa-IR') : '—'}</td>
+                      <td className="wallet-tab__amount">{faMoney(p.amount)}</td>
+                      <td><span style={{ ...badgeStyle, background: st.bg, color: st.color }}>{st.label}</span></td>
+                      <td className="wallet-tab__tracking">{p.tracking_code || '—'}</td>
+                      <td className="wallet-tab__desc">{p.admin_note || '—'}</td>
                     </tr>
                   );
                 })}
@@ -294,30 +314,36 @@ export function WalletTab() {
       </div>
 
       {showPayoutModal && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100 }} onClick={() => setShowPayoutModal(false)}>
-          <div onClick={(e) => e.stopPropagation()} style={{ background: '#fff', borderRadius: 14, padding: 20, maxWidth: 480, width: '90%', maxHeight: '90vh', overflowY: 'auto' }}>
-            <h3 style={{ margin: '0 0 14px', fontSize: 16, fontWeight: 700, color: '#1e293b' }}>درخواست تسویه حساب</h3>
-            <form onSubmit={handlePayoutSubmit}>
-              <div style={{ marginBottom: 14 }}>
-                <label style={{ fontSize: 12, color: '#475569', display: 'block', marginBottom: 4 }}>مبلغ درخواستی (تومان)</label>
-                <input type="number" style={inputStyle} value={payoutForm.amount} onChange={(e) => setPayoutForm({ ...payoutForm, amount: e.target.value })} required min={minWithdrawal} max={available} />
-                <small style={{ color: '#64748b' }}>حداقل {faMoney(minWithdrawal)} | حداکثر {faMoney(available)}</small>
+        <div className="wallet-tab__overlay" onClick={() => setShowPayoutModal(false)}>
+          <div className="wallet-tab__modal" onClick={(e) => e.stopPropagation()}>
+            <div className="wallet-tab__modal-head">
+              <div className="wallet-tab__modal-icon"><Wallet size={20} /></div>
+              <div>
+                <h3>درخواست تسویه حساب</h3>
+                <p>مبلغ و مشخصات حساب مقصد را وارد کنید</p>
               </div>
-              <div style={{ marginBottom: 14 }}>
-                <label style={{ fontSize: 12, color: '#475569', display: 'block', marginBottom: 4 }}>شماره شبا ۲۴ رقمی (IR...)</label>
+            </div>
+            <form onSubmit={handlePayoutSubmit}>
+              <div style={fieldStyle}>
+                <label style={labelStyle}>مبلغ درخواستی (تومان)</label>
+                <input type="number" style={inputStyle} value={payoutForm.amount} onChange={(e) => setPayoutForm({ ...payoutForm, amount: e.target.value })} required min={minWithdrawal} max={available} />
+                <small className="wallet-tab__hint">حداقل {faMoney(minWithdrawal)} | حداکثر {faMoney(available)}</small>
+              </div>
+              <div style={fieldStyle}>
+                <label style={labelStyle}>شماره شبا ۲۴ رقمی (IR...)</label>
                 <input dir="ltr" placeholder="IR123456789012345678901234" style={inputStyle} value={payoutForm.iban} onChange={(e) => setPayoutForm({ ...payoutForm, iban: e.target.value })} required />
               </div>
-              <div style={{ marginBottom: 14 }}>
-                <label style={{ fontSize: 12, color: '#475569', display: 'block', marginBottom: 4 }}>نام صاحب حساب</label>
+              <div style={fieldStyle}>
+                <label style={labelStyle}>نام صاحب حساب</label>
                 <input style={inputStyle} value={payoutForm.account_holder_name} onChange={(e) => setPayoutForm({ ...payoutForm, account_holder_name: e.target.value })} required />
               </div>
-              <div style={{ marginBottom: 14 }}>
-                <label style={{ fontSize: 12, color: '#475569', display: 'block', marginBottom: 4 }}>شماره کارت ۱۶ رقمی (اختیاری)</label>
+              <div style={fieldStyle}>
+                <label style={labelStyle}>شماره کارت ۱۶ رقمی (اختیاری)</label>
                 <input dir="ltr" placeholder="6002123456781234" style={inputStyle} value={payoutForm.card_number} onChange={(e) => setPayoutForm({ ...payoutForm, card_number: e.target.value })} />
               </div>
-              <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+              <div className="wallet-tab__modal-actions">
                 <button type="button" style={btnGhost} onClick={() => setShowPayoutModal(false)}>انصراف</button>
-                <button type="submit" style={btnSuccess} disabled={submitting}>{submitting ? 'در حال ارسال…' : 'ثبت درخواست تسویه'}</button>
+                <button type="submit" style={btnPrimary} disabled={submitting}>{submitting ? 'در حال ارسال…' : 'ثبت درخواست تسویه'}</button>
               </div>
             </form>
           </div>

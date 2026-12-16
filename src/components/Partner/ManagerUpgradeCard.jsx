@@ -13,8 +13,11 @@ const faNum = (n) => {
 const card = {
   background: '#ffffff',
   border: '1px solid #e2e8f0',
-  borderRadius: 14,
-  padding: '18px 20px',
+  borderRadius: 16,
+  padding: 'clamp(16px, 3vw, 24px)',
+  margin: '0 0 16px',
+  minWidth: 0,
+  boxSizing: 'border-box',
   boxShadow: '0 1px 2px rgba(15,23,42,0.04)',
 };
 
@@ -49,7 +52,7 @@ const progressFill = {
 };
 
 const btnPrimary = {
-  background: '#0284c7',
+  background: '#0870d1',
   color: '#ffffff',
   border: 'none',
   borderRadius: 10,
@@ -70,7 +73,7 @@ const btnDisabled = {
   cursor: 'not-allowed',
 };
 
-export function ManagerUpgradeCard({ progress, openRequest, onSubmitted }) {
+export function ManagerUpgradeCard({ progress, openRequest, onSubmitted, className }) {
   const [upgrading, setUpgrading] = useState(false);
   const [msg, setMsg] = useState({ type: '', text: '' });
 
@@ -97,23 +100,27 @@ export function ManagerUpgradeCard({ progress, openRequest, onSubmitted }) {
     }
   };
 
+  const progressText = `${faNum(verifiedCount)} از ${faNum(required)} مشتری با خرید واقعی تاییدشده`;
+
   return (
-    <div style={{ ...card, marginBottom: 16 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
-        <Star size={20} color="#b45309" />
-        <div style={{ fontWeight: 700, color: '#1e293b' }}>مسیر ارتقا به مدیر فروش</div>
+    <div className={className} style={{ ...card, margin: className ? 0 : card.margin }}>
+      <h3 style={{ display: 'flex', alignItems: 'center', gap: 10, margin: '0 0 12px', fontSize: 16, fontWeight: 800, color: '#0f172a' }}>
+        <Star size={20} color="#0870d1" aria-hidden="true" />
+        مسیر ارتقا به مدیر فروش
+      </h3>
+      <div style={{ fontSize: 14, color: '#64748b', margin: '0 0 8px' }}>
+        {progressText}
       </div>
-      <div style={{ fontSize: 13.5, color: '#475569', marginBottom: 8 }}>
-        {faNum(verifiedCount)} از {faNum(required)} مشتری با خرید واقعی تاییدشده
-      </div>
-      <div style={progressTrack}>
-        <div
-          style={{
-            ...progressFill,
-            width: `${pct}%`,
-            background: upgradeEligible ? '#16a34a' : '#0284c7',
-          }}
-        />
+      <div
+        style={progressTrack}
+        role="progressbar"
+        aria-label="پیشرفت ارتقا به مدیر فروش"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={pct}
+        aria-valuetext={progressText}
+      >
+        <div style={{ ...progressFill, width: `${pct}%`, background: '#0870d1' }} />
       </div>
       {msg.text && (
         <div
