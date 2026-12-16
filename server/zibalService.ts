@@ -53,14 +53,16 @@ export function normalizeMobile(raw: unknown): string {
   return digits;
 }
 
-/** آیا این کاربر مجاز به خرید در محیط سندباکس است؟ (سندباکس روشنه + شماره در لیست سفید) */
+/** آیا این کاربر مجاز به خرید در محیط سندباکس است؟ (سندباکس روشنه؛ محدودیت شماره‌های مجاز اختیاری است) */
 export function isSandboxAllowed(user?: { mobile?: string } | null): boolean {
   const config = getZibalConfig();
   if (!config.sandbox) return false;
+  // محدودیت «فقط شماره‌های مجاز» به‌صورت پیش‌فرض غیرفعال است؛ با روشن‌کردن آن از پنل ادمین اعمال می‌شود.
+  if (config.sandbox_restrict_whitelist !== true) return true;
   const list = (config.sandbox_whitelist || DEFAULT_SANDBOX_WHITELIST)
     .map(normalizeMobile)
     .filter(Boolean);
-  if (!list.length) return true; // لیست خالی = بدون محدودیت (توصیه: همیشه پر نگه دارید)
+  if (!list.length) return true; // لیست خالی = بدون محدودیت
   return list.includes(normalizeMobile(user?.mobile));
 }
 

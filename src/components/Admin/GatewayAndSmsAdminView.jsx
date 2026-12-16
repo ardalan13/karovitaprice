@@ -227,6 +227,7 @@ export function GatewayAndSmsAdminView() {
     merchant: '',
     sandbox: false,
     enabled: true,
+    sandbox_restrict_whitelist: false,
     sandbox_whitelist_text: '',
   });
 
@@ -389,6 +390,7 @@ export function GatewayAndSmsAdminView() {
             merchant: settingsRes.data.zibal.merchant || '',
             sandbox: Boolean(settingsRes.data.zibal.sandbox),
             enabled: settingsRes.data.zibal.enabled !== false,
+            sandbox_restrict_whitelist: Boolean(settingsRes.data.zibal.sandbox_restrict_whitelist),
             sandbox_whitelist_text: (Array.isArray(settingsRes.data.zibal.sandbox_whitelist)
               ? settingsRes.data.zibal.sandbox_whitelist
               : []
@@ -459,6 +461,7 @@ export function GatewayAndSmsAdminView() {
             merchant: zibalForm.merchant,
             sandbox: Boolean(zibalForm.sandbox),
             enabled: zibalForm.enabled !== false,
+            sandbox_restrict_whitelist: Boolean(zibalForm.sandbox_restrict_whitelist),
             sandbox_whitelist: zibalForm.sandbox_whitelist_text
               .split(/[\n,;]+/)
               .map(v => String(v).trim())
@@ -1073,6 +1076,25 @@ export function GatewayAndSmsAdminView() {
             </label>
 
             {zibalForm.sandbox && (
+              <label style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={zibalForm.sandbox_restrict_whitelist}
+                  onChange={e => setZibalForm({ ...zibalForm, sandbox_restrict_whitelist: e.target.checked })}
+                  style={{ width: '18px', height: '18px' }}
+                />
+                <div>
+                  <span style={{ fontSize: '13.5px', fontWeight: 700, color: '#0f172a' }}>
+                    محدودکردن خرید سندباکس به شماره‌های مجاز
+                  </span>
+                  <small style={{ display: 'block', color: '#64748b', fontSize: '11.5px' }}>
+                    اگر خاموش باشد، همه کاربران می‌توانند در حالت سندباکس خرید تستی انجام دهند.
+                  </small>
+                </div>
+              </label>
+            )}
+
+            {zibalForm.sandbox && zibalForm.sandbox_restrict_whitelist && (
               <div>
                 <label style={{ display: 'block', fontSize: '13px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
                   شماره‌های مجاز خرید در سندباکس:
