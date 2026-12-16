@@ -78,7 +78,7 @@ export function ManagerUpgradeCard({ progress, openRequest, onSubmitted, classNa
   const [msg, setMsg] = useState({ type: '', text: '' });
 
   const verifiedCount = progress?.verified_customers_count || 0;
-  const required = progress?.required_for_manager || 3;
+  const required = progress?.required_for_manager ?? 1;
   const pct = Math.min(100, Math.round((verifiedCount / required) * 100));
   const upgradeEligible = Boolean(progress?.eligible_for_manager_upgrade);
 
