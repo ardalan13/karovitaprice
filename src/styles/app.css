@@ -5432,7 +5432,7 @@ button:disabled {
   font-weight: 700;
 }
 
-.notif-bell-badge {
+.notif-bell-btn .notif-bell-badge {
   display: inline-flex;
   align-items: center;
   justify-content: center;
