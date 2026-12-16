@@ -499,6 +499,73 @@ export interface AffiliateCommissionSettings {
   agent_commission_rate: number;
   /** درصد سهم مدیر فروش (سطح ۲) از فروش کل زیرمجموعه */
   manager_commission_rate: number;
+  /** حداقل مبلغ مجاز برای ثبت درخواست تسویه (تومان) */
+  min_withdrawal_amount?: number;
+}
+
+/** کیف پول هر نماینده/مدیر فروش — یک رکورد به‌ازای هر کاربر */
+export interface WalletRecord {
+  id: number;
+  user_id: number;
+  /** موجودی قابل برداشت */
+  available_balance: number;
+  /** پورسانت‌های در انتظار پایان دوره hold (۱۴ روز مطابق قرارداد) */
+  pending_balance: number;
+  /** بلوکه‌شده بابت درخواست تسویه در جریان */
+  locked_balance: number;
+  total_earned: number;
+  total_withdrawn: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export type WalletTxType =
+  | 'DIRECT_COMMISSION'
+  | 'MANAGER_COMMISSION'
+  | 'COMMISSION_REVERSAL'
+  | 'WITHDRAWAL_LOCK'
+  | 'WITHDRAWAL_COMPLETED'
+  | 'WITHDRAWAL_REFUND'
+  | 'MANUAL_ADJUSTMENT';
+
+/** دفتر کل ریز تراکنش‌های کیف پول */
+export interface WalletTransaction {
+  id: number;
+  wallet_id: number;
+  user_id: number;
+  /** رکورد فروش تاییدشده مرتبط (affiliateSales.id) */
+  sale_id: number | null;
+  /** برای MANAGER_COMMISSION: نماینده‌ای که فروش متعلق به او بود */
+  source_agent_id: number | null;
+  type: WalletTxType;
+  base_amount: number | null;
+  percentage_applied: number | null;
+  /** مبلغ علامت‌دار: مثبت = واریز، منفی = برداشت یا برگشت */
+  amount: number;
+  description: string;
+  /** زمان آزادسازی از pending به available (پایان hold) */
+  available_at: string | null;
+  /** اگر ادمین پیش از موعد آزاد کرده باشد، برای حسابرسی ثبت می‌شود */
+  released_by?: number | null;
+  released_at?: string | null;
+  created_at: string;
+}
+
+/** درخواست تسویه حساب نماینده/مدیر فروش */
+export interface PayoutRequestRecord {
+  id: number;
+  user_id: number;
+  wallet_id: number;
+  amount: number;
+  iban: string;
+  card_number: string | null;
+  account_holder_name: string;
+  status: 'pending' | 'paid' | 'rejected';
+  tracking_code: string | null;
+  admin_note: string | null;
+  reviewed_by: number | null;
+  reviewed_at: string | null;
+  created_at: string;
 }
 
 export interface AffiliateContractAcceptance {
@@ -553,6 +620,9 @@ class Database {
   private nextNotificationId = 1;
   private nextAffiliateAppId = 1;
   private nextAffiliateSaleId = 1;
+  private nextWalletId = 1;
+  private nextWalletTxId = 1;
+  private nextPayoutId = 1;
 
   public pushSubscriptions: PushSubscriptionItem[] = [];
   public notifications: NotificationItem[] = [];
@@ -571,7 +641,12 @@ class Database {
     // پیوست نرخ پورسانت — قابل تغییر از پنل مدیریت (بند ۳ قرارداد)
     agent_commission_rate: 20,
     manager_commission_rate: 5,
+    min_withdrawal_amount: 100000,
   };
+
+  public wallets: WalletRecord[] = [];
+  public walletTransactions: WalletTransaction[] = [];
+  public payoutRequests: PayoutRequestRecord[] = [];
 
   public allocateAffiliateApplicationId(): number {
     return this.nextAffiliateAppId++;
@@ -579,6 +654,18 @@ class Database {
 
   public allocateAffiliateSaleId(): number {
     return this.nextAffiliateSaleId++;
+  }
+
+  public allocateWalletId(): number {
+    return this.nextWalletId++;
+  }
+
+  public allocateWalletTxId(): number {
+    return this.nextWalletTxId++;
+  }
+
+  public allocatePayoutId(): number {
+    return this.nextPayoutId++;
   }
 
   public users: User[] = [
@@ -876,6 +963,12 @@ class Database {
         affiliateContractAcceptances: this.affiliateContractAcceptances,
         affiliateSettings: this.affiliateSettings,
         affiliateCommissionSettings: this.affiliateCommissionSettings,
+        wallets: this.wallets,
+        walletTransactions: this.walletTransactions,
+        payoutRequests: this.payoutRequests,
+        nextWalletId: this.nextWalletId,
+        nextWalletTxId: this.nextWalletTxId,
+        nextPayoutId: this.nextPayoutId,
       };
       fs.writeFileSync(DB_FILE_PATH, JSON.stringify(data, null, 2), 'utf-8');
     } catch (err) {
@@ -986,6 +1079,11 @@ class Database {
           if (data.affiliateCommissionSettings) {
             this.affiliateCommissionSettings = { ...this.affiliateCommissionSettings, ...data.affiliateCommissionSettings };
           }
+          if (data.wallets && Array.isArray(data.wallets)) this.wallets = data.wallets;
+          if (data.walletTransactions && Array.isArray(data.walletTransactions)) {
+            this.walletTransactions = data.walletTransactions;
+          }
+          if (data.payoutRequests && Array.isArray(data.payoutRequests)) this.payoutRequests = data.payoutRequests;
           // مهاجرت یک‌باره: کد معرفِ نمایندگان قدیمی روی خود کاربر منتقل می‌شود و
           // رکوردهای نمایندگی/پورسانت/تسویه دیگر بارگذاری نمی‌شوند (در اولین save از فایل حذف می‌شوند).
           if (Array.isArray((data as any).partners) && (data as any).partners.length > 0) {
@@ -1027,6 +1125,21 @@ class Database {
             this.nextAffiliateSaleId = data.nextAffiliateSaleId;
           } else if (this.affiliateSales.length > 0) {
             this.nextAffiliateSaleId = Math.max(...this.affiliateSales.map(s => Number(s.id) || 0)) + 1;
+          }
+          if (data.nextWalletId) {
+            this.nextWalletId = data.nextWalletId;
+          } else if (this.wallets.length > 0) {
+            this.nextWalletId = Math.max(...this.wallets.map(w => Number(w.id) || 0)) + 1;
+          }
+          if (data.nextWalletTxId) {
+            this.nextWalletTxId = data.nextWalletTxId;
+          } else if (this.walletTransactions.length > 0) {
+            this.nextWalletTxId = Math.max(...this.walletTransactions.map(t => Number(t.id) || 0)) + 1;
+          }
+          if (data.nextPayoutId) {
+            this.nextPayoutId = data.nextPayoutId;
+          } else if (this.payoutRequests.length > 0) {
+            this.nextPayoutId = Math.max(...this.payoutRequests.map(p => Number(p.id) || 0)) + 1;
           }
           return;
         }
