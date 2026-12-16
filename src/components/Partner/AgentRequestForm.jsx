@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Lock, UserPlus, X } from 'lucide-react';
+import { Lock, UserPlus, X, Info } from 'lucide-react';
 import { api } from '../../services/api';
 import './AffiliatePanelView.css';
 
@@ -32,7 +32,18 @@ function readFileAsDataUrl(file) {
   return new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => reject(new Error('خواندن فایل انجام نشد.')); reader.readAsDataURL(file); });
 }
 function FormRow({ label, required, hint, children }) {
-  return (<label><span>{label}{required && <span style={{ color: '#dc2626' }}> *</span>}</span>{children}{hint && <small style={{ fontSize: 12, color: '#64748b', fontWeight: 400, lineHeight: 1.8 }}>{hint}</small>}</label>);
+  const labelContent = (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+      {label}{required && <span style={{ color: '#dc2626' }}> *</span>}
+      {hint && (
+        <span className="affiliate-panel__tooltip" role="tooltip" tabIndex={0} aria-label={hint}>
+          <Info size={13} style={{ flexShrink: 0 }} />
+          <span className="affiliate-panel__tooltip-text">{hint}</span>
+        </span>
+      )}
+    </span>
+  );
+  return (<label style={{ display: 'grid', gap: 6, minWidth: 0, alignContent: 'start' }}><span>{labelContent}</span>{children}</label>);
 }
 
 export function AgentRequestForm({ openRequest, rejectedRequest, purchaseCount = 0, requiredPurchases = 0, eligible, onSubmitted }) {
