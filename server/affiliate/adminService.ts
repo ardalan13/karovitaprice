@@ -36,6 +36,7 @@ export function getAffiliateAdminStats() {
     pending_sales_verification: pendingSales,
     verified_sales_count: verifiedSales.length,
     total_verified_amount: totalVerifiedAmount,
+    pending_payouts_count: db.payoutRequests.filter(p => p.status === 'pending').length,
     odoo_status: getOdooAdapterStatus(),
   };
 }
