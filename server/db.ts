@@ -636,7 +636,7 @@ class Database {
   public affiliateSales: AffiliateSaleRecord[] = [];
   public affiliateContractAcceptances: AffiliateContractAcceptance[] = [];
   public affiliateSettings: AffiliateSettings = {
-    min_verified_customers_for_manager: 3,
+    min_verified_customers_for_manager: 1,
     odoo_sync_enabled: false,
     odoo_base_url: (process.env.ODOO_URL || '').replace(/\/+$/, ''),
     odoo_db: process.env.ODOO_DB || '',

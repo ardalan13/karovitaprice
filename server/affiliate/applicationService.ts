@@ -13,7 +13,7 @@ export function mapTypeToApi(type: AffiliateApplicationType): 'BECOME_AGENT' | '
 }
 
 export function getMinVerifiedRequired(): number {
-  return Math.max(1, Number(db.affiliateSettings?.min_verified_customers_for_manager || 3));
+  return Math.max(1, Number(db.affiliateSettings?.min_verified_customers_for_manager ?? 1));
 }
 
 export interface SubmitAgentRequestInput {
