@@ -22,6 +22,10 @@ export interface User {
   referredBy?: number | null;
   // کد معرف اختصاصی هر کاربر (برای همه کاربران ساخته می‌شود)
   referral_code?: string | null;
+  // کد معرف نمایندگی (۴ رقم آخر موبایل؛ در صورت تداخل با ارقام بیشتر)
+  agent_referral_code?: string | null;
+  // نماینده‌ای که این کاربر با کد معرفِ نمایندگی او ثبت‌نام کرده است
+  agent_referred_by?: number | null;
   // فیلدهای ماژول نمایندگی و فروش (Affiliate & Reseller MVP)
   affiliate_role?: 'user' | 'pending_agent' | 'agent' | 'manager' | null;
   parent_manager_id?: number | null;
@@ -455,7 +459,7 @@ export interface AffiliateApplication {
 }
 
 export type AffiliateSaleStatus = 'pending_verification' | 'verified' | 'rejected';
-export type AffiliateSaleSource = 'manual' | 'csv' | 'odoo';
+export type AffiliateSaleSource = 'manual' | 'csv' | 'odoo' | 'online';
 
 export interface AffiliateSaleRecord {
   id: number;
@@ -465,6 +469,8 @@ export interface AffiliateSaleRecord {
   product_name: string;
   invoice_amount: number;
   invoice_number?: string | null;
+  /** سفارش آنلاین مرتبط (برای جلوگیری از پورسانت تکراری و ردیابی) */
+  order_id?: number | null;
   receipt_url?: string | null;
   notes?: string | null;
   status: AffiliateSaleStatus;
@@ -637,6 +643,7 @@ class Database {
     odoo_api_token: process.env.ODOO_AFFILIATE_API_TOKEN || null,
     odoo_webhook_secret: process.env.ODOO_AFFILIATE_WEBHOOK_SECRET || null,
   };
+  public appliedMigrations: Record<string, boolean> = {};
   public affiliateCommissionSettings: AffiliateCommissionSettings = {
     // پیوست نرخ پورسانت — قابل تغییر از پنل مدیریت (بند ۳ قرارداد)
     agent_commission_rate: 20,
@@ -962,6 +969,7 @@ class Database {
         affiliateSales: this.affiliateSales,
         affiliateContractAcceptances: this.affiliateContractAcceptances,
         affiliateSettings: this.affiliateSettings,
+        appliedMigrations: this.appliedMigrations,
         affiliateCommissionSettings: this.affiliateCommissionSettings,
         wallets: this.wallets,
         walletTransactions: this.walletTransactions,
@@ -1072,6 +1080,9 @@ class Database {
           }
           if (data.affiliateSettings) {
             this.affiliateSettings = { ...this.affiliateSettings, ...data.affiliateSettings };
+          }
+          if (data.appliedMigrations && typeof data.appliedMigrations === 'object') {
+            this.appliedMigrations = data.appliedMigrations;
           }
           if (data.affiliateContractAcceptances && Array.isArray(data.affiliateContractAcceptances)) {
             this.affiliateContractAcceptances = data.affiliateContractAcceptances;
@@ -1582,6 +1593,8 @@ class Database {
       onboarding_completed_at: null,
       mobile_verified_at: new Date().toISOString(),
       referredBy: null,
+      agent_referral_code: null,
+      agent_referred_by: null,
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     };

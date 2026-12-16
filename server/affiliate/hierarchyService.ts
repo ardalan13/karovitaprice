@@ -1,41 +1,129 @@
 import { db, User } from '../db';
-import { sanitizeUserForAffiliate } from './authService';
+import { normalizeIranMobile, sanitizeUserForAffiliate } from './authService';
 
-const CODE_LENGTH = 6;
-const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+/** ارقام موبایل به شکل 09XXXXXXXXX (بدون فاصله/خط تیره) */
+function mobileDigits(mobile: string): string {
+  return normalizeIranMobile(mobile).replace(/\D/g, '');
+}
 
-function getUsedReferralCodes(): Set<string> {
+/**
+ * کدهای کاندید معرف نمایندگی برای یک موبایل.
+ * قاعده اصلی: ۴ رقم آخر موبایل. در صورت تداخل، به‌صورت ایمن از ۵ رقم به بالا
+ * (همچنان از انتهای موبایل) استفاده می‌شود تا کد یکتا بماند.
+ */
+export function buildAgentReferralCodeCandidates(mobile: string): string[] {
+  const digits = mobileDigits(mobile);
+  const candidates: string[] = [];
+  for (let len = 4; len <= digits.length; len++) {
+    candidates.push(digits.slice(-len));
+  }
+  return candidates;
+}
+
+export function pickUniqueAgentReferralCode(
+  mobile: string,
+  isTaken: (code: string) => boolean
+): string | null {
+  for (const candidate of buildAgentReferralCodeCandidates(mobile)) {
+    if (!isTaken(candidate)) return candidate;
+  }
+  return null;
+}
+
+function collectUsedCodes(excludeUserId?: number): Set<string> {
   const used = new Set<string>();
   for (const u of db.users) {
+    if (excludeUserId && u.id === excludeUserId) continue;
     if (u.referral_code) used.add(u.referral_code.toUpperCase());
+    if (u.agent_referral_code) used.add(u.agent_referral_code.toUpperCase());
   }
   return used;
 }
 
-export function generateUniqueAgentReferralCode(): string {
-  const used = getUsedReferralCodes();
-  for (let attempt = 0; attempt < 500; attempt++) {
-    let code = 'KV';
-    for (let i = 0; i < CODE_LENGTH - 2; i++) {
-      code += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
-    }
-    if (!used.has(code)) return code;
-  }
-  return 'KV' + Date.now().toString(36).toUpperCase().slice(-6);
-}
-
 /**
- * در زمان تایید نمایندگی (agent) کد معرف یکتا تولید و ثبت می‌شود
+ * در زمان تایید نمایندگی (agent) کد معرف نمایندگی (۴ رقم آخر موبایل) را
+ * یکتا تولید و ثبت می‌کند. کد همکاری در فروش (referral_code) دست‌نخورده می‌ماند.
  */
 export function ensureAgentReferralCode(user: User): string {
-  if (user.referral_code && user.referral_code.trim()) {
-    return user.referral_code.trim().toUpperCase();
+  if (user.agent_referral_code && user.agent_referral_code.trim()) {
+    return user.agent_referral_code.trim().toUpperCase();
   }
-  const code = generateUniqueAgentReferralCode();
-  user.referral_code = code;
+  const used = collectUsedCodes(user.id);
+  if (user.referral_code) used.add(user.referral_code.toUpperCase());
+  let code = pickUniqueAgentReferralCode(user.mobile, (candidate) => used.has(candidate));
+  if (!code) {
+    // حالت بسیار نادر: حتی کل شماره موبایل هم به‌عنوان کد استفاده شده است.
+    const base = mobileDigits(user.mobile) || String(user.id);
+    for (let i = 1; i <= 999; i++) {
+      const candidate = `${base}${i}`;
+      if (!used.has(candidate)) {
+        code = candidate;
+        break;
+      }
+    }
+  }
+  if (!code) {
+    throw new Error(`تولید کد معرف نمایندگی برای کاربر ${user.id} ممکن نشد.`);
+  }
+  user.agent_referral_code = code;
   user.updated_at = new Date().toISOString();
   db.saveToFile();
   return code;
+}
+
+/**
+ * تخصیص کد معرف نمایندگی به همه نمایندگان/مدیران فعلی که هنوز کد ندارند.
+ * به‌صورت قطعی و بر اساس ترتیب شناسه کاربر انجام می‌شود تا در تداخل ۴ رقم آخر،
+ * کاربر قدیمی‌تر کد کوتاه‌تر را بگیرد.
+ */
+export function backfillAgentReferralCodes(): { total: number; assigned: number } {
+  const targets = db.users
+    .filter(
+      (u) =>
+        !u.deleted_at &&
+        (u.affiliate_role === 'agent' || u.affiliate_role === 'manager') &&
+        !u.agent_referral_code
+    )
+    .sort((a, b) => a.id - b.id);
+
+  if (targets.length === 0) return { total: 0, assigned: 0 };
+
+  const used = collectUsedCodes();
+  let assigned = 0;
+  for (const user of targets) {
+    const code = pickUniqueAgentReferralCode(user.mobile, (candidate) => used.has(candidate));
+    if (!code) continue;
+    user.agent_referral_code = code;
+    user.updated_at = new Date().toISOString();
+    used.add(code);
+    assigned++;
+  }
+  if (assigned > 0) db.saveToFile();
+  return { total: targets.length, assigned };
+}
+
+/**
+ * مهاجرت یک‌باره: پیش از تفکیک کدها، زیرمجموعه‌های نمایندگان با کد رندوم
+ * (کد مشترک) ثبت می‌شدند. این تابع آن‌ها را به رابطه «مشتری نمایندگی» منتقل
+ * می‌کند تا خریدهای بعدی مشمول پورسانت نمایندگی شوند.
+ * (برای خریدهای گذشته به‌صورت خودکار پورسانتی صادر نمی‌شود.)
+ */
+export function migrateLegacyAgentAttributions(): { moved: number } {
+  if (db.appliedMigrations?.legacy_agent_attributions_v1) return { moved: 0 };
+  let moved = 0;
+  for (const user of db.users) {
+    if (user.deleted_at || !user.referredBy || user.agent_referred_by) continue;
+    const referrer = db.users.find((u) => u.id === Number(user.referredBy));
+    if (!referrer || referrer.deleted_at) continue;
+    if (referrer.affiliate_role !== 'agent' && referrer.affiliate_role !== 'manager') continue;
+    user.agent_referred_by = referrer.id;
+    user.referredBy = null;
+    user.updated_at = new Date().toISOString();
+    moved++;
+  }
+  db.appliedMigrations = { ...(db.appliedMigrations || {}), legacy_agent_attributions_v1: true };
+  db.saveToFile();
+  return { moved };
 }
 
 /**

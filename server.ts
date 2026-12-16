@@ -9,9 +9,28 @@ import { applySecurityHeaders } from './server/securityHeaders';
 import { globalApiLimiter } from './server/rateLimiters';
 import { getHealthStatus } from './server/healthCheck';
 import { startNotificationScheduler } from './server/notificationScheduler';
+import { backfillAgentReferralCodes, migrateLegacyAgentAttributions } from './server/affiliate/hierarchyService';
 
 async function startServer() {
   initServerLogger();
+
+  try {
+    const { assigned, total } = backfillAgentReferralCodes();
+    if (assigned > 0) {
+      console.log(`[DB Migration] agent referral codes assigned: ${assigned}/${total}`);
+    }
+  } catch (err: any) {
+    console.warn('[DB Migration] agent referral code backfill failed:', err?.message || err);
+  }
+
+  try {
+    const { moved } = migrateLegacyAgentAttributions();
+    if (moved > 0) {
+      console.log(`[DB Migration] legacy agent attributions moved: ${moved}`);
+    }
+  } catch (err: any) {
+    console.warn('[DB Migration] legacy agent attribution migration failed:', err?.message || err);
+  }
 
   const app = express();
   const PORT = Number(process.env.PORT) || 3000;

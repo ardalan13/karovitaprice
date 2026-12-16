@@ -73,6 +73,7 @@ import {
 import { createAffiliateRouter } from './affiliate/routes';
 import { getEffectiveAffiliateRole } from './affiliate/authService';
 import { getAffiliateDashboardSummary } from './affiliate/applicationService';
+import { attributePaidOrderToAgent } from './affiliate/onlineAttribution';
 
 const JWT_SECRET = process.env.APP_KEY || 'secret_key_owj_abri_123';
 const router = Router();
@@ -1194,6 +1195,9 @@ const handleCallback = async (req: Request, res: Response) => {
         user.onboarding_step = 3;
       }
 
+      // اتصال خرید آنلاین به نمایندگی (در صورت ثبت‌نام با کد معرفِ نماینده)
+      attributePaidOrderToAgent(order.id);
+
       db.save();
 
       // اطلاع‌رسانی درون‌برنامه‌ای: پرداخت موفق
@@ -1736,6 +1740,8 @@ router.post('/orders/:id/pay', authMiddleware, async (req: Request, res: Respons
       const pkg = db.getPackageById(order.package_id);
       db.createSubscription(order.user_id, order.package_id, order.id, 'purchase', pkg?.duration_days || 365, pkg?.usage_limit);
     }
+
+    attributePaidOrderToAgent(order.id);
 
     db.save();
 
@@ -2944,6 +2950,10 @@ router.put('/admin/orders/:id', authMiddleware, adminOrSupportMiddleware, (req: 
     } else if (order.package_id) {
       const pkg = db.getPackageById(order.package_id);
       db.createSubscription(order.user_id, order.package_id, order.id, 'purchase', pkg?.duration_days || 365, pkg?.usage_limit);
+    }
+
+    if (previousStatus !== 'paid') {
+      attributePaidOrderToAgent(order.id);
     }
   }
 

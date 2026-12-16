@@ -12,6 +12,7 @@ import {
   Clock,
   AlertCircle,
   XCircle,
+  X,
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { AgentRequestForm } from './AgentRequestForm';
@@ -109,6 +110,20 @@ export function AffiliatePanelView() {
     load();
   }, [load]);
 
+  useEffect(() => {
+    if (!showSaleForm) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setShowSaleForm(false);
+    };
+    document.addEventListener('keydown', onKeyDown);
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [showSaleForm]);
+
   const flash = (type, text) => {
     setMsg({ type, text });
     if (text) setTimeout(() => setMsg({ type: '', text: '' }), 6000);
@@ -181,6 +196,7 @@ export function AffiliatePanelView() {
   const rejectedAgentReq = dash?.rejected_requests?.agent_request || null;
 
   const referralOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+  const agentReferralCode = user.agent_referral_code || '';
 
   return (
     <>
@@ -205,18 +221,19 @@ export function AffiliatePanelView() {
           <p>خوش آمدید، {user.full_name || 'کاربر عزیز'}</p>
           <span style={{ ...badgeStyle, background: badge.bg, color: badge.color }}>{badge.label}</span>
         </div>
-        {isAgent && user.referral_code && (
+        {isAgent && agentReferralCode && (
           <div className="affiliate-panel__referral">
             <div>
-              <span className="affiliate-panel__referral-label">کد معرف اختصاصی شما</span>
-              <code dir="ltr">{user.referral_code}</code>
+              <span className="affiliate-panel__referral-label">کد معرف نمایندگی شما</span>
+              <code dir="ltr">{agentReferralCode}</code>
+              <span className="affiliate-panel__referral-hint">۴ رقم آخر موبایل شما (در صورت تداخل، ارقام بیشتر)</span>
             </div>
             <div className="affiliate-panel__referral-actions">
-              <button type="button" className="affiliate-panel__button affiliate-panel__button--secondary" onClick={() => copyToClipboard(user.referral_code, 'code')}>
+              <button type="button" className="affiliate-panel__button affiliate-panel__button--secondary" onClick={() => copyToClipboard(agentReferralCode, 'code')}>
                 <Copy size={14} /> کپی کد
               </button>
-              <button type="button" className="affiliate-panel__button affiliate-panel__button--secondary" onClick={() => copyToClipboard(`${referralOrigin}/?ref=${user.referral_code}`, 'link')}>
-                <Link2 size={14} /> کپی لینک دعوت
+              <button type="button" className="affiliate-panel__button affiliate-panel__button--secondary" onClick={() => copyToClipboard(`${referralOrigin}/?ref=${agentReferralCode}`, 'link')}>
+                <Link2 size={14} /> کپی لینک دعوت نمایندگی
               </button>
             </div>
           </div>
@@ -279,7 +296,7 @@ export function AffiliatePanelView() {
           ) : (
           <>
             {isManager && <ManagerTeamView />}
-            <div className={`affiliate-panel__work-grid${showSaleForm ? ' is-editing' : ''}`}>
+            <div className="affiliate-panel__work-grid">
             {role === 'agent' && (
               <ManagerUpgradeCard className="affiliate-panel__card" progress={progress} openRequest={openManagerReq} onSubmitted={load} />
             )}
@@ -289,76 +306,93 @@ export function AffiliatePanelView() {
                 <ShoppingBag size={20} />
                 <h3>ثبت مشتری و خرید جدید</h3>
               </div>
-            {!showSaleForm ? (
-              <>
-                <p className="affiliate-panel__description">مشخصات مشتری و خرید او را برای بررسی و تأیید ثبت کنید.</p>
-                <button type="button" className="affiliate-panel__button affiliate-panel__button--primary" onClick={() => setShowSaleForm(true)}>
-                  <UserPlus size={16} /> ثبت مشتری / فروش جدید
-                </button>
-              </>
-            ) : (
-              <form className="affiliate-panel__form" onSubmit={submitSale}>
-                <FormRow label="نام مشتری" required>
-                  <input
-                    value={saleForm.customer_name}
-                    onChange={(e) => setSaleForm({ ...saleForm, customer_name: e.target.value })}
-                    required
-                  />
-                </FormRow>
-                <FormRow label="شماره موبایل مشتری" required>
-                  <input
-                    value={saleForm.customer_phone}
-                    onChange={(e) => setSaleForm({ ...saleForm, customer_phone: e.target.value })}
-                    placeholder="09XXXXXXXXX"
-                    required
-                  />
-                </FormRow>
-                <FormRow label="محصول / سرویس خریداری‌شده" required>
-                  <input
-                    value={saleForm.product_name}
-                    onChange={(e) => setSaleForm({ ...saleForm, product_name: e.target.value })}
-                    placeholder="مثلاً: پکیج پرواز کارویتا"
-                    required
-                  />
-                </FormRow>
-                <FormRow label="مبلغ فاکتور (تومان)">
-                  <input
-                    type="number"
-                    min="0"
-                    value={saleForm.invoice_amount}
-                    onChange={(e) => setSaleForm({ ...saleForm, invoice_amount: e.target.value })}
-                  />
-                </FormRow>
-                <FormRow label="شماره فاکتور / کد پیگیری">
-                  <input
-                    value={saleForm.invoice_ref}
-                    onChange={(e) => setSaleForm({ ...saleForm, invoice_ref: e.target.value })}
-                  />
-                </FormRow>
-                <FormRow label="لینک تصویر رسید (اختیاری)">
-                  <input
-                    value={saleForm.receipt_url}
-                    onChange={(e) => setSaleForm({ ...saleForm, receipt_url: e.target.value })}
-                    placeholder="https://"
-                  />
-                </FormRow>
-                <FormRow label="توضیحات (اختیاری)">
-                  <textarea
+              <p className="affiliate-panel__description">مشخصات مشتری و خرید او را برای بررسی و تأیید ثبت کنید.</p>
+              <button type="button" className="affiliate-panel__button affiliate-panel__button--primary" onClick={() => setShowSaleForm(true)}>
+                <UserPlus size={16} /> ثبت مشتری / فروش جدید
+              </button>
+            </div>
+          </div>
 
-                    value={saleForm.notes}
-                    onChange={(e) => setSaleForm({ ...saleForm, notes: e.target.value })}
-                  />
-                </FormRow>
-                <div className="affiliate-panel__form-actions">
-                  <button type="submit" className="affiliate-panel__button affiliate-panel__button--primary" disabled={submittingSale}>
-                    {submittingSale ? 'در حال ثبت…' : 'ثبت مشتری'}
+          {showSaleForm && (
+            <div className="affiliate-panel__overlay" onClick={() => setShowSaleForm(false)}>
+              <div
+                className="affiliate-panel__modal"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="affiliate-sale-modal-title"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="affiliate-panel__modal-head">
+                  <div className="affiliate-panel__modal-icon"><UserPlus size={20} /></div>
+                  <div>
+                    <h3 id="affiliate-sale-modal-title">ثبت مشتری و خرید جدید</h3>
+                    <p>مشخصات مشتری و خرید او را برای بررسی و تأیید ثبت کنید.</p>
+                  </div>
+                  <button type="button" className="affiliate-panel__modal-close" aria-label="بستن" onClick={() => setShowSaleForm(false)}>
+                    <X size={18} />
                   </button>
-                  <button type="button" className="affiliate-panel__button affiliate-panel__button--secondary" onClick={() => setShowSaleForm(false)}>انصراف</button>
                 </div>
-              </form>
-            )}
-          </div>
-          </div>
+                <form className="affiliate-panel__form" onSubmit={submitSale}>
+                  <FormRow label="نام مشتری" required>
+                    <input
+                      value={saleForm.customer_name}
+                      onChange={(e) => setSaleForm({ ...saleForm, customer_name: e.target.value })}
+                      required
+                    />
+                  </FormRow>
+                  <FormRow label="شماره موبایل مشتری" required>
+                    <input
+                      value={saleForm.customer_phone}
+                      onChange={(e) => setSaleForm({ ...saleForm, customer_phone: e.target.value })}
+                      placeholder="09XXXXXXXXX"
+                      required
+                    />
+                  </FormRow>
+                  <FormRow label="محصول / سرویس خریداری‌شده" required>
+                    <input
+                      value={saleForm.product_name}
+                      onChange={(e) => setSaleForm({ ...saleForm, product_name: e.target.value })}
+                      placeholder="مثلاً: پکیج پرواز کارویتا"
+                      required
+                    />
+                  </FormRow>
+                  <FormRow label="مبلغ فاکتور (تومان)">
+                    <input
+                      type="number"
+                      min="0"
+                      value={saleForm.invoice_amount}
+                      onChange={(e) => setSaleForm({ ...saleForm, invoice_amount: e.target.value })}
+                    />
+                  </FormRow>
+                  <FormRow label="شماره فاکتور / کد پیگیری">
+                    <input
+                      value={saleForm.invoice_ref}
+                      onChange={(e) => setSaleForm({ ...saleForm, invoice_ref: e.target.value })}
+                    />
+                  </FormRow>
+                  <FormRow label="لینک تصویر رسید (اختیاری)">
+                    <input
+                      value={saleForm.receipt_url}
+                      onChange={(e) => setSaleForm({ ...saleForm, receipt_url: e.target.value })}
+                      placeholder="https://"
+                    />
+                  </FormRow>
+                  <FormRow label="توضیحات (اختیاری)">
+                    <textarea
+                      value={saleForm.notes}
+                      onChange={(e) => setSaleForm({ ...saleForm, notes: e.target.value })}
+                    />
+                  </FormRow>
+                  <div className="affiliate-panel__form-actions">
+                    <button type="submit" className="affiliate-panel__button affiliate-panel__button--primary" disabled={submittingSale}>
+                      {submittingSale ? 'در حال ثبت…' : 'ثبت مشتری'}
+                    </button>
+                    <button type="button" className="affiliate-panel__button affiliate-panel__button--secondary" onClick={() => setShowSaleForm(false)}>انصراف</button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          )}
 
           <div className="affiliate-panel__card affiliate-panel__history">
             <div className="affiliate-panel__history-header">

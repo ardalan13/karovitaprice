@@ -25,7 +25,6 @@
 
 .affiliate-panel__header { align-items: center; }
 .affiliate-panel__work-grid { align-items: stretch; }
-.affiliate-panel__work-grid.is-editing { align-items: start; }
 .affiliate-panel__work-grid > .affiliate-panel__card { margin: 0; }
 
 .affiliate-panel__title-row,
@@ -67,6 +66,13 @@
   font-size: 16px;
   font-weight: 800;
   overflow-wrap: anywhere;
+}
+
+.affiliate-panel__referral-hint {
+  display: block;
+  margin-top: 6px;
+  font-size: 11.5px;
+  color: #64748b;
 }
 
 .affiliate-panel__tabs {
@@ -142,6 +148,69 @@
 .affiliate-panel__table tbody tr { border-bottom: 1px solid #f1f5f9; color: #334155; }
 .affiliate-panel__table :is(th, td:nth-child(2), td:nth-child(4), td:nth-child(6)) { white-space: nowrap; }
 .affiliate-panel__table .affiliate-panel__amount { font-weight: 700; color: #0870d1; }
+
+.affiliate-panel__overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(15, 23, 42, 0.65);
+}
+
+.affiliate-panel__modal {
+  width: 100%;
+  max-width: 560px;
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  padding: clamp(16px, 4vw, 24px);
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  box-shadow: 0 20px 25px -5px rgba(15, 23, 42, 0.15);
+}
+
+.affiliate-panel__modal-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.affiliate-panel__modal-head > div:nth-child(2) { flex: 1; min-width: 0; }
+
+.affiliate-panel__modal-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 40px;
+  height: 40px;
+  border-radius: 50%;
+  color: #0870d1;
+  background: #eff6ff;
+}
+
+.affiliate-panel__modal-head h3 { margin: 0; font-size: 16px; font-weight: 800; color: #1e293b; }
+.affiliate-panel__modal-head p { margin: 4px 0 0; font-size: 13px; color: #64748b; }
+
+.affiliate-panel__modal-close {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+}
+
+.affiliate-panel__modal-close:hover { background: #f1f5f9; color: #0f172a; }
+.affiliate-panel__modal .affiliate-panel__form { margin-top: 0; }
+.affiliate-panel__modal .affiliate-panel__form-actions { justify-content: flex-end; }
 
 @media (max-width: 600px) {
   .affiliate-panel { gap: 16px; }

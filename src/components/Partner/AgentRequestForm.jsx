@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Lock, UserPlus } from 'lucide-react';
+import { Lock, UserPlus, X } from 'lucide-react';
 import { api } from '../../services/api';
+import './AffiliatePanelView.css';
 
 const formatDate = (d) => {
   if (!d) return '—';
@@ -14,7 +15,6 @@ const btnPrimary = { background: '#0284c7', color: '#ffffff', border: 'none', bo
 const btnGhost = { background: 'transparent', color: '#334155', border: '1px solid #e2e8f0', borderRadius: 10, padding: '7px 14px', fontSize: 13, cursor: 'pointer' };
 const btnLocked = { ...btnPrimary, background: '#94a3b8', cursor: 'not-allowed' };
 const faNum = (n) => Number(n || 0).toLocaleString('fa-IR');
-const inputStyle = { width: '100%', border: '1px solid #e2e8f0', borderRadius: 10, padding: '9px 12px', fontSize: 13.5, fontFamily: 'inherit', boxSizing: 'border-box' };
 const MAX_NATIONAL_CARD_BYTES = 2 * 1024 * 1024;
 const emptyReqForm = { full_name: '', phone: '', email: '', national_code: '', city: '', activity_field: '', description: '' };
 
@@ -32,7 +32,7 @@ function readFileAsDataUrl(file) {
   return new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => reject(new Error('خواندن فایل انجام نشد.')); reader.readAsDataURL(file); });
 }
 function FormRow({ label, required, hint, children }) {
-  return (<div style={{ marginBottom: 10 }}><label style={{ display: 'block', fontSize: 13, color: '#334155', marginBottom: 4 }}>{label}{required && <span style={{ color: '#dc2626' }}> *</span>}</label>{children}{hint && <div style={{ fontSize: 12, color: '#64748b', marginTop: 4, lineHeight: 1.8 }}>{hint}</div>}</div>);
+  return (<label><span>{label}{required && <span style={{ color: '#dc2626' }}> *</span>}</span>{children}{hint && <small style={{ fontSize: 12, color: '#64748b', fontWeight: 400, lineHeight: 1.8 }}>{hint}</small>}</label>);
 }
 
 export function AgentRequestForm({ openRequest, rejectedRequest, purchaseCount = 0, requiredPurchases = 0, eligible, onSubmitted }) {
@@ -60,7 +60,24 @@ export function AgentRequestForm({ openRequest, rejectedRequest, purchaseCount =
     } catch { /* فرم دستی باز می‌شود */ } finally { setLoadingPrefill(false); }
   };
 
+  const closeForm = useCallback(() => {
+    if (submittingReq) return;
+    setShowReqForm(false);
+  }, [submittingReq]);
+
   useEffect(() => { if (!showReqForm) { setNationalCard(null); if (fileInputRef.current) fileInputRef.current.value = ''; } }, [showReqForm]);
+
+  useEffect(() => {
+    if (!showReqForm) return;
+    const onKeyDown = (e) => { if (e.key === 'Escape' && !submittingReq) setShowReqForm(false); };
+    document.addEventListener('keydown', onKeyDown);
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [showReqForm, submittingReq]);
 
   const onNationalCardChange = async (e) => {
     const file = e.target.files?.[0]; if (!file) return;
@@ -82,6 +99,10 @@ export function AgentRequestForm({ openRequest, rejectedRequest, purchaseCount =
     } catch (err) { flash('error', err?.message || 'ثبت درخواست انجام نشد.'); } finally { setSubmittingReq(false); }
   };
 
+  const msgBox = msg.text ? (
+    <div style={{ ...alertBox, marginTop: showReqForm ? 0 : 12, marginBottom: showReqForm ? 12 : 14, background: msg.type === 'success' ? '#f0fdf4' : '#fef2f2', color: msg.type === 'success' ? '#166534' : '#991b1b', border: `1px solid ${msg.type === 'success' ? '#bbf7d0' : '#fecaca'}` }}>{msg.text}</div>
+  ) : null;
+
   return (
     <div style={{ ...card, marginBottom: 16 }}>
       <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}><UserPlus size={22} color="#0284c7" /><div style={{ flex: 1 }}>
@@ -90,23 +111,51 @@ export function AgentRequestForm({ openRequest, rejectedRequest, purchaseCount =
         {openRequest ? (<div style={{ ...highlightBox, marginTop: 12, borderColor: '#fcd34d', background: '#fffbeb' }}>درخواست شما در حال بررسی توسط مدیریت است (ثبت‌شده در {formatDate(openRequest.created_at)}).</div>) : (<>
           {rejectedRequest ? (<div style={{ ...highlightBox, marginTop: 12, borderColor: '#fecaca', background: '#fef2f2', color: '#991b1b' }}>درخواست قبلی شما رد شد (ثبت‌شده در {formatDate(rejectedRequest.created_at)}).{rejectedRequest.admin_note ? <> دلیل: <b>{rejectedRequest.admin_note}</b></> : null}</div>) : null}
           {!canRequest && (<div style={{ ...highlightBox, marginTop: 12, borderColor: '#fcd34d', background: '#fffbeb', color: '#92400e' }}>برای فعال شدن دکمه درخواست نمایندگی، حداقل {faNum(required)} خرید تاییدشده از معرفی‌شده‌های شما نیاز است (تعداد فعلی: {faNum(count)}).</div>)}
-          {!showReqForm && (<button style={{ ...(canRequest ? btnPrimary : btnLocked), marginTop: 12 }} disabled={!canRequest} onClick={canRequest ? openFormWithPrefill : undefined} title={canRequest ? '' : `برای فعال شدن این دکمه به ${faNum(required)} خرید تاییدشده نیاز دارید`}>{!canRequest && <Lock size={15} style={{ verticalAlign: 'middle', marginLeft: 6 }} />}{canRequest ? (rejectedRequest ? 'ثبت درخواست مجدد' : 'ارسال درخواست نمایندگی') : `قفل: ${faNum(count)} از ${faNum(required)} خرید تاییدشده`}</button>)}
+          {!showReqForm && msgBox}
+          <button style={{ ...(canRequest ? btnPrimary : btnLocked), marginTop: 12 }} disabled={!canRequest} onClick={canRequest ? openFormWithPrefill : undefined} title={canRequest ? '' : `برای فعال شدن این دکمه به ${faNum(required)} خرید تاییدشده نیاز دارید`}>{!canRequest && <Lock size={15} style={{ verticalAlign: 'middle', marginLeft: 6 }} />}{canRequest ? (rejectedRequest ? 'ثبت درخواست مجدد' : 'ارسال درخواست نمایندگی') : `قفل: ${faNum(count)} از ${faNum(required)} خرید تاییدشده`}</button>
         </>)}
       </div></div>
-      {msg.text && (<div style={{ ...alertBox, marginTop: 12, background: msg.type === 'success' ? '#f0fdf4' : '#fef2f2', color: msg.type === 'success' ? '#166534' : '#991b1b', border: `1px solid ${msg.type === 'success' ? '#bbf7d0' : '#fecaca'}` }}>{msg.text}</div>)}
+
       {showReqForm && !openRequest && (
-        <form onSubmit={submitAgentRequest} style={{ marginTop: 16 }}>
-          <div style={{ fontSize: 12.5, color: '#64748b', lineHeight: 1.9, marginBottom: 12 }}>اطلاعات پروفایل شما به‌صورت خودکار پر شد؛ اگر موردی اشتباه است، همان‌جا اصلاح کنید.{loadingPrefill ? ' در حال دریافت اطلاعات پروفایل…' : ''}</div>
-          <FormRow label="نام و نام خانوادگی" required><input style={inputStyle} value={reqForm.full_name} onChange={(e) => setReqForm({ ...reqForm, full_name: e.target.value })} placeholder="مثلاً: علی رضایی" required /></FormRow>
-          <FormRow label="شماره موبایل" required hint="این شماره در فرم ذخیره می‌شود؛ ورود به حساب کاربری با موبایل ثبت‌شده در پروفایل انجام می‌شود."><input style={{ ...inputStyle, direction: 'ltr', textAlign: 'left' }} inputMode="tel" value={reqForm.phone} onChange={(e) => setReqForm({ ...reqForm, phone: e.target.value })} placeholder="09XXXXXXXXX" required /></FormRow>
-          <FormRow label="ایمیل (اختیاری)"><input style={{ ...inputStyle, direction: 'ltr', textAlign: 'left' }} type="email" value={reqForm.email} onChange={(e) => setReqForm({ ...reqForm, email: e.target.value })} placeholder="name@example.com" /></FormRow>
-          <FormRow label="کد ملی" required hint="کد ملی را دستی وارد کنید؛ مدیریت آن را با عکس کارت ملی تطبیق می‌دهد."><input style={{ ...inputStyle, direction: 'ltr', textAlign: 'left' }} inputMode="numeric" maxLength={10} value={reqForm.national_code} onChange={(e) => setReqForm({ ...reqForm, national_code: normalizeDigits(e.target.value) })} placeholder="۱۰ رقمی" required /></FormRow>
-          <FormRow label="عکس کارت ملی" required hint={hasSavedCard && !nationalCard ? 'برای این درخواست، عکس جدید کارت ملی آپلود کنید.' : 'فقط JPG یا PNG، حداکثر ۲ مگابایت.'}><input ref={fileInputRef} style={inputStyle} type="file" accept="image/jpeg,image/png" onChange={onNationalCardChange} required={!nationalCard} />{nationalCard && (<div style={{ fontSize: 12.5, color: '#166534', marginTop: 6, lineHeight: 1.8 }}>{nationalCard.name} انتخاب شد.</div>)}</FormRow>
-          <FormRow label="شهر" required><input style={inputStyle} value={reqForm.city} onChange={(e) => setReqForm({ ...reqForm, city: e.target.value })} placeholder="مثلاً: بابل" required /></FormRow>
-          <FormRow label="حوزه فعالیت" required><input style={inputStyle} value={reqForm.activity_field} onChange={(e) => setReqForm({ ...reqForm, activity_field: e.target.value })} placeholder="مثلاً: فروش نرم‌افزار و خدمات IT" required /></FormRow>
-          <FormRow label="توضیحات (اختیاری)"><textarea style={{ ...inputStyle, minHeight: 70 }} value={reqForm.description} onChange={(e) => setReqForm({ ...reqForm, description: e.target.value })} placeholder="توضیح کوتاه درباره سابقه یا شبکه فروش خود" /></FormRow>
-          <div style={{ display: 'flex', gap: 8 }}><button type="submit" style={btnPrimary} disabled={submittingReq || loadingPrefill}>{submittingReq ? 'در حال ارسال…' : 'ثبت درخواست'}</button><button type="button" style={btnGhost} onClick={() => setShowReqForm(false)}>انصراف</button></div>
-        </form>)}
+        <div className="affiliate-panel__overlay" onClick={closeForm}>
+          <div
+            className="affiliate-panel__modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="agent-request-modal-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="affiliate-panel__modal-head">
+              <div className="affiliate-panel__modal-icon"><UserPlus size={20} /></div>
+              <div>
+                <h3 id="agent-request-modal-title">درخواست دریافت نمایندگی کارویتا</h3>
+                <p>اطلاعات زیر را تکمیل کنید؛ پس از بررسی مدیریت، سطح نماینده و کد معرف اختصاصی شما فعال می‌شود.</p>
+              </div>
+              <button type="button" className="affiliate-panel__modal-close" aria-label="بستن" onClick={closeForm} disabled={submittingReq}>
+                <X size={18} />
+              </button>
+            </div>
+
+            {msgBox}
+
+            <form className="affiliate-panel__form" onSubmit={submitAgentRequest}>
+              <div style={{ gridColumn: '1 / -1', fontSize: 12.5, color: '#64748b', lineHeight: 1.9 }}>اطلاعات پروفایل شما به‌صورت خودکار پر شد؛ اگر موردی اشتباه است، همان‌جا اصلاح کنید.{loadingPrefill ? ' در حال دریافت اطلاعات پروفایل…' : ''}</div>
+              <FormRow label="نام و نام خانوادگی" required><input value={reqForm.full_name} onChange={(e) => setReqForm({ ...reqForm, full_name: e.target.value })} placeholder="مثلاً: علی رضایی" required /></FormRow>
+              <FormRow label="شماره موبایل" required hint="این شماره در فرم ذخیره می‌شود؛ ورود به حساب کاربری با موبایل ثبت‌شده در پروفایل انجام می‌شود."><input style={{ direction: 'ltr', textAlign: 'left' }} inputMode="tel" value={reqForm.phone} onChange={(e) => setReqForm({ ...reqForm, phone: e.target.value })} placeholder="09XXXXXXXXX" required /></FormRow>
+              <FormRow label="ایمیل (اختیاری)"><input style={{ direction: 'ltr', textAlign: 'left' }} type="email" value={reqForm.email} onChange={(e) => setReqForm({ ...reqForm, email: e.target.value })} placeholder="name@example.com" /></FormRow>
+              <FormRow label="کد ملی" required hint="کد ملی را دستی وارد کنید؛ مدیریت آن را با عکس کارت ملی تطبیق می‌دهد."><input style={{ direction: 'ltr', textAlign: 'left' }} inputMode="numeric" maxLength={10} value={reqForm.national_code} onChange={(e) => setReqForm({ ...reqForm, national_code: normalizeDigits(e.target.value) })} placeholder="۱۰ رقمی" required /></FormRow>
+              <FormRow label="عکس کارت ملی" required hint={hasSavedCard && !nationalCard ? 'برای این درخواست، عکس جدید کارت ملی آپلود کنید.' : 'فقط JPG یا PNG، حداکثر ۲ مگابایت.'}><input ref={fileInputRef} type="file" accept="image/jpeg,image/png" onChange={onNationalCardChange} required={!nationalCard} />{nationalCard && (<span style={{ fontSize: 12.5, color: '#166534', lineHeight: 1.8 }}>{nationalCard.name} انتخاب شد.</span>)}</FormRow>
+              <FormRow label="شهر" required><input value={reqForm.city} onChange={(e) => setReqForm({ ...reqForm, city: e.target.value })} placeholder="مثلاً: بابل" required /></FormRow>
+              <FormRow label="حوزه فعالیت" required><input value={reqForm.activity_field} onChange={(e) => setReqForm({ ...reqForm, activity_field: e.target.value })} placeholder="مثلاً: فروش نرم‌افزار و خدمات IT" required /></FormRow>
+              <FormRow label="توضیحات (اختیاری)"><textarea value={reqForm.description} onChange={(e) => setReqForm({ ...reqForm, description: e.target.value })} placeholder="توضیح کوتاه درباره سابقه یا شبکه فروش خود" /></FormRow>
+              <div className="affiliate-panel__form-actions" style={{ display: 'flex', gap: 8 }}>
+                <button type="submit" style={btnPrimary} disabled={submittingReq || loadingPrefill}>{submittingReq ? 'در حال ارسال…' : 'ثبت درخواست'}</button>
+                <button type="button" style={btnGhost} onClick={closeForm} disabled={submittingReq}>انصراف</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

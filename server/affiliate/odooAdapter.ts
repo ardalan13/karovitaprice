@@ -191,6 +191,7 @@ export async function pushAgentToOdoo(user: User): Promise<{ synced: boolean; re
     full_name: [user.first_name, user.last_name].filter(Boolean).join(' ') || user.name || user.mobile,
     affiliate_role: user.affiliate_role || 'user',
     referral_code: user.referral_code || null,
+    agent_referral_code: user.agent_referral_code || null,
     parent_manager_id: user.parent_manager_id || null,
   });
   return res.ok ? { synced: true } : { synced: false, reason: res.error };
