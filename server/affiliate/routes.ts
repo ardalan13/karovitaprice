@@ -12,6 +12,7 @@ import {
   getEffectiveAffiliateRole,
 } from './authService';
 import { assignParentManager, getManagerTeam } from './hierarchyService';
+import { findActiveSalesManagerByCode, salesManagerPublicSummary } from './managerCodeService';
 import {
   submitAgentRequest,
   submitManagerUpgradeRequest,
@@ -20,6 +21,7 @@ import {
   getAgentApplicationPrefill,
 } from './applicationService';
 import { createReferralSale, listMyReferrals } from './salesService';
+import { getReferralOverviewForUser } from './referralOverview';
 import { STANDARD_REJECTION_REASONS } from './rejectionReasons';
 import {
   getAffiliateAdminStats,
@@ -246,9 +248,20 @@ export function createAffiliateRouter(
     return res.json({ prefill });
   });
 
+  // اعتبارسنجی زنده کد معرف مدیر فروش در فرم درخواست نمایندگی
+  router.get('/requests/agent/validate-manager-code', authMiddleware, (req: Request, res: Response) => {
+    const user = (req as any).user as User;
+    const code = typeof req.query.code === 'string' ? req.query.code : '';
+    const result = findActiveSalesManagerByCode(code, user.id);
+    if (!result.ok) {
+      return res.status(200).json({ valid: false, code: result.code, message: result.error });
+    }
+    return res.status(200).json({ valid: true, manager: salesManagerPublicSummary(result.manager) });
+  });
+
   router.post('/requests/agent', authMiddleware, (req: Request, res: Response) => {
     const user = (req as any).user as User;
-    const { full_name, phone, email, national_code, national_id_card_data_url, city, activity_field, description, user_note } = req.body || {};
+    const { full_name, phone, email, national_code, national_id_card_data_url, city, activity_field, description, user_note, sales_manager_code } = req.body || {};
     const parsedCard = parseNationalIdCardDataUrl(national_id_card_data_url);
     if (!parsedCard.ok) {
       return res.status(parsedCard.status).json({ code: parsedCard.code, message: parsedCard.error });
@@ -264,6 +277,7 @@ export function createAffiliateRouter(
       city,
       activity_field,
       description: description ?? user_note,
+      sales_manager_code: req.body.salesManagerCode ?? sales_manager_code,
     });
     if (!result.ok) {
       // درخواست ثبت نشد؛ فایل یتیم نباید روی سرور بماند
@@ -365,6 +379,20 @@ export function createAffiliateRouter(
     return res.json({ count: referrals.length, referrals });
   });
 
+  // 3a. نمای کلی مشتریان معرفی‌شده و خریدهایشان (نماینده / مدیر فروش)
+  // دسترسی فقط بر اساس توکن؛ هیچ agent_id از کلاینت پذیرفته نمی‌شود.
+  router.get('/referrals/overview', authMiddleware, (req: Request, res: Response) => {
+    const user = (req as any).user as User;
+    if (!isAgentOrManager(user)) {
+      return res.status(403).json({
+        code: 'AGENT_ROLE_REQUIRED',
+        message: 'دسترسی فقط برای نمایندگان تاییدشده، مدیران فروش یا ادمین مجاز است.',
+      });
+    }
+    const overview = getReferralOverviewForUser(user.id);
+    return res.json(overview);
+  });
+
   // ============================================================================
   // 3b. WALLET & PAYOUTS (/api/wallet/*)
   // ============================================================================
@@ -428,7 +456,7 @@ export function createAffiliateRouter(
       });
     }
     const team = getManagerTeam(user.id);
-    return res.json({ count: team.length, team });
+    return res.json({ count: team.length, team, my_code: user.sales_manager_code || null });
   });
 
   router.post('/affiliate/manager/assign', authMiddleware, adminMiddleware, (req: Request, res: Response) => {
@@ -637,9 +665,10 @@ export function createAffiliateRouter(
       typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100 ? Math.round(v * 100) / 100 : null;
     const agentRate = percent(body.agent_commission_rate);
     const managerRate = percent(body.manager_commission_rate);
+    const teamRate = body.team_incentive_rate === undefined ? undefined : percent(body.team_incentive_rate);
     const minWithdrawal = Number(body.min_withdrawal_amount);
 
-    if (agentRate === null || managerRate === null) {
+    if (agentRate === null || managerRate === null || teamRate === null) {
       return res.status(400).json({ code: 'INVALID_RATE', message: 'درصد پورسانت باید عددی بین ۰ تا ۱۰۰ باشد.' });
     }
     if (body.min_withdrawal_amount !== undefined && (!Number.isFinite(minWithdrawal) || minWithdrawal < 0)) {
@@ -648,6 +677,7 @@ export function createAffiliateRouter(
 
     db.affiliateCommissionSettings.agent_commission_rate = agentRate;
     db.affiliateCommissionSettings.manager_commission_rate = managerRate;
+    if (teamRate !== undefined) db.affiliateCommissionSettings.team_incentive_rate = teamRate;
     if (body.min_withdrawal_amount !== undefined) {
       db.affiliateCommissionSettings.min_withdrawal_amount = Math.floor(minWithdrawal);
     }
@@ -750,6 +780,8 @@ export function createAffiliateRouter(
     if (body.commission && typeof body.commission === 'object') {
       const agentRate = percent(body.commission.agent_commission_rate);
       const managerRate = percent(body.commission.manager_commission_rate);
+      const teamRate = percent(body.commission.team_incentive_rate);
+      if (teamRate !== null) db.affiliateCommissionSettings.team_incentive_rate = teamRate;
       if (agentRate !== null) db.affiliateCommissionSettings.agent_commission_rate = agentRate;
       if (managerRate !== null) db.affiliateCommissionSettings.manager_commission_rate = managerRate;
     }

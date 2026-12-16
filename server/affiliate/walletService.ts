@@ -20,11 +20,7 @@ export interface WalletSummary {
   locked_balance: number;
   total_earned: number;
   total_withdrawn: number;
-  commission: {
-    agent_commission_rate: number;
-    manager_commission_rate: number;
-    min_withdrawal_amount: number;
-  };
+  commission: ReturnType<typeof getCommissionSettings>;
 }
 
 function nowIso(): string {
@@ -90,11 +86,7 @@ export function getWalletSummary(userId: number): WalletSummary {
     locked_balance: wallet.locked_balance,
     total_earned: wallet.total_earned,
     total_withdrawn: wallet.total_withdrawn,
-    commission: {
-      agent_commission_rate: Number(settings.agent_commission_rate ?? 20),
-      manager_commission_rate: Number(settings.manager_commission_rate ?? 5),
-      min_withdrawal_amount: Number(settings.min_withdrawal_amount ?? 100000),
-    },
+    commission: settings,
   };
 }
 
@@ -138,8 +130,13 @@ export function settleCommissionsForSale(
     if (!Number.isFinite(amount) || amount <= 0) return { ok: false };
 
     const settings = getCommissionSettings();
-    const agentRate = Number(settings.agent_commission_rate ?? 20);
-    const managerRate = Number(settings.manager_commission_rate ?? 5);
+    const agent = db.users.find((u) => u.id === sale.agent_id);
+    const manager = agent?.parent_manager_id && agent.parent_manager_id !== agent.id
+      ? db.users.find((u) => u.id === agent.parent_manager_id && !u.deleted_at && u.is_active !== false && u.status !== 'inactive' && (u.affiliate_role === 'manager' || u.role === 'admin'))
+      : undefined;
+    const teamRate = manager ? settings.team_incentive_rate : 0;
+    const agentBasisPoints = Math.round((settings.agent_commission_rate + teamRate) * 100);
+    const managerBasisPoints = Math.round(settings.manager_commission_rate * 100);
 
     // — سهم نماینده مستقیم (فروش ثبت‌شده روی agent_id)
     const alreadyDirect = db.walletTransactions.some(
@@ -147,7 +144,7 @@ export function settleCommissionsForSale(
     );
     let directTxId: number | undefined;
     if (!alreadyDirect) {
-      const directAmount = Math.floor((amount * agentRate) / 100);
+      const directAmount = Math.floor((amount * agentBasisPoints) / 10000);
       if (directAmount > 0) {
         const wallet = getOrCreateWallet(sale.agent_id);
         const iso = nowIso();
@@ -162,7 +159,7 @@ export function settleCommissionsForSale(
           source_agent_id: null,
           type: 'DIRECT_COMMISSION',
           base_amount: amount,
-          percentage_applied: agentRate,
+          percentage_applied: agentBasisPoints / 100,
           amount: directAmount,
           description: `پورسانت فروش مستقیم مشتری ${sale.customer_name || ''}`.trim(),
           available_at: new Date(Date.now() + holdMs()).toISOString(),
@@ -175,16 +172,14 @@ export function settleCommissionsForSale(
     }
 
     // — سهم مدیر فروش بالاسری (parent_manager_id)
-    const agent = db.users.find((u) => u.id === sale.agent_id);
     let managerTxId: number | undefined;
-    if (agent && agent.parent_manager_id) {
-      const manager = db.users.find((u) => u.id === agent.parent_manager_id);
-      if (manager && !manager.deleted_at && (manager.affiliate_role === 'manager' || manager.role === 'admin')) {
+    if (agent && agent.parent_manager_id && manager) {
+      if (managerBasisPoints > 0) {
         const alreadyManager = db.walletTransactions.some(
-          (t) => t.sale_id === sale.id && t.user_id === agent.parent_manager_id && t.type === 'MANAGER_COMMISSION',
+          (t) => t.sale_id === sale.id && t.type === 'MANAGER_COMMISSION',
         );
         if (!alreadyManager) {
-          const managerAmount = Math.floor((amount * managerRate) / 100);
+          const managerAmount = Math.floor((amount * managerBasisPoints) / 10000);
           if (managerAmount > 0) {
             const mWallet = getOrCreateWallet(agent.parent_manager_id);
             const iso = nowIso();
@@ -200,7 +195,7 @@ export function settleCommissionsForSale(
               source_agent_id: sale.agent_id,
               type: 'MANAGER_COMMISSION',
               base_amount: amount,
-              percentage_applied: managerRate,
+              percentage_applied: managerBasisPoints / 100,
               amount: managerAmount,
               description: `پورسانت مدیریت از فروش نماینده ${agentName}`,
               available_at: new Date(Date.now() + holdMs()).toISOString(),
@@ -253,8 +248,9 @@ export function reverseCommissionsForSale(sale: { id: number; agent_id: number; 
       if (!tx) continue;
       const wallet = db.wallets.find((w) => w.id === tx.wallet_id);
       if (wallet) {
-        wallet.pending_balance = Math.max(0, wallet.pending_balance - Math.abs(tx.amount));
-        wallet.available_balance = Math.max(0, wallet.available_balance - Math.abs(tx.amount));
+        const balance = tx.available_at ? 'pending_balance' : 'available_balance';
+        wallet[balance] = Math.max(0, wallet[balance] - Math.abs(tx.amount));
+        wallet.total_earned = Math.max(0, wallet.total_earned - Math.abs(tx.amount));
         wallet.updated_at = iso;
       }
       db.walletTransactions.push({

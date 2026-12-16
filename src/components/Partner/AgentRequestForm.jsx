@@ -16,7 +16,7 @@ const btnGhost = { background: 'transparent', color: '#334155', border: '1px sol
 const btnLocked = { ...btnPrimary, background: '#94a3b8', cursor: 'not-allowed' };
 const faNum = (n) => Number(n || 0).toLocaleString('fa-IR');
 const MAX_NATIONAL_CARD_BYTES = 2 * 1024 * 1024;
-const emptyReqForm = { full_name: '', phone: '', email: '', national_code: '', city: '', activity_field: '', description: '' };
+const emptyReqForm = { full_name: '', phone: '', email: '', national_code: '', city: '', activity_field: '', description: '', sales_manager_code: '' };
 
 function normalizeDigits(value) {
   return String(value || '').replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/\D/g, '');
@@ -46,7 +46,7 @@ function FormRow({ label, required, hint, children }) {
   return (<label style={{ display: 'grid', gap: 6, minWidth: 0, alignContent: 'start' }}><span>{labelContent}</span>{children}</label>);
 }
 
-export function AgentRequestForm({ openRequest, rejectedRequest, purchaseCount = 0, requiredPurchases = 0, eligible, onSubmitted }) {
+export function AgentRequestForm({ openRequest, rejectedRequest, purchaseCount = 0, requiredPurchases = 0, eligible, onSubmitted, initialSalesManagerCode = '' }) {
   const parsedRequired = Number(requiredPurchases);
   const required = Number.isFinite(parsedRequired) && parsedRequired > 0 ? parsedRequired : 0;
   const count = Number(purchaseCount) || 0;
@@ -58,8 +58,35 @@ export function AgentRequestForm({ openRequest, rejectedRequest, purchaseCount =
   const [loadingPrefill, setLoadingPrefill] = useState(false);
   const [showReqForm, setShowReqForm] = useState(false);
   const [msg, setMsg] = useState({ type: '', text: '' });
+  const [managerCodeState, setManagerCodeState] = useState({ checking: false, valid: null, message: '', managerName: '' });
   const fileInputRef = useRef(null);
+  const managerCodeTimer = useRef(null);
   const flash = useCallback((type, text) => { setMsg({ type, text }); if (text) setTimeout(() => setMsg({ type: '', text: '' }), 6000); }, []);
+
+  const checkManagerCode = useCallback(async (rawCode) => {
+    const code = String(rawCode || '').trim();
+    if (!code) { setManagerCodeState({ checking: false, valid: null, message: '', managerName: '' }); return; }
+    setManagerCodeState((prev) => ({ ...prev, checking: true }));
+    try {
+      const res = await api(`/requests/agent/validate-manager-code?code=${encodeURIComponent(code)}`);
+      if (res?.valid) {
+        setManagerCodeState({ checking: false, valid: true, message: '', managerName: res.manager?.full_name || '' });
+      } else {
+        setManagerCodeState({ checking: false, valid: false, message: res?.message || 'کد معرف مدیر فروش معتبر نیست.', managerName: '' });
+      }
+    } catch (err) {
+      setManagerCodeState({ checking: false, valid: false, message: err?.message || 'بررسی کد انجام نشد.', managerName: '' });
+    }
+  }, []);
+
+  const onManagerCodeChange = (value) => {
+    setReqForm((prev) => ({ ...prev, sales_manager_code: value }));
+    setManagerCodeState({ checking: false, valid: null, message: '', managerName: '' });
+    if (managerCodeTimer.current) clearTimeout(managerCodeTimer.current);
+    managerCodeTimer.current = setTimeout(() => checkManagerCode(value), 500);
+  };
+
+  useEffect(() => () => { if (managerCodeTimer.current) clearTimeout(managerCodeTimer.current); }, []);
 
   const openFormWithPrefill = async () => {
     if (!canRequest) return;
@@ -69,6 +96,10 @@ export function AgentRequestForm({ openRequest, rejectedRequest, purchaseCount =
       setReqForm((prev) => ({ ...prev, full_name: prefill.full_name || prev.full_name || '', phone: prefill.phone || prev.phone || '', email: prefill.email || prev.email || '', national_code: prefill.national_code || prev.national_code || '', city: prefill.city || prev.city || '', activity_field: prefill.activity_field || prev.activity_field || '' }));
       setHasSavedCard(Boolean(prefill.has_national_id_card));
     } catch { /* فرم دستی باز می‌شود */ } finally { setLoadingPrefill(false); }
+    if (initialSalesManagerCode && !reqForm.sales_manager_code) {
+      setReqForm((prev) => ({ ...prev, sales_manager_code: initialSalesManagerCode }));
+      checkManagerCode(initialSalesManagerCode);
+    }
   };
 
   const closeForm = useCallback(() => {
@@ -103,9 +134,11 @@ export function AgentRequestForm({ openRequest, rejectedRequest, purchaseCount =
     const nationalCode = normalizeDigits(reqForm.national_code);
     if (!isValidIranianNationalCode(nationalCode)) { flash('error', 'کد ملی معتبر ۱۰ رقمی وارد کنید.'); return; }
     if (!nationalCard?.data_url) { flash('error', 'آپلود عکس کارت ملی الزامی است.'); return; }
+    const salesManagerCode = String(reqForm.sales_manager_code || '').trim();
+    if (salesManagerCode && managerCodeState.valid === false) { flash('error', managerCodeState.message || 'کد معرف مدیر فروش معتبر نیست.'); return; }
     setSubmittingReq(true);
     try {
-      const res = await api('/requests/agent', { method: 'POST', body: { ...reqForm, national_code: nationalCode, national_id_card_data_url: nationalCard.data_url } });
+      const res = await api('/requests/agent', { method: 'POST', body: { ...reqForm, national_code: nationalCode, national_id_card_data_url: nationalCard.data_url, sales_manager_code: salesManagerCode || undefined } });
       flash('success', res.message || 'درخواست نمایندگی ثبت شد.'); setShowReqForm(false); setReqForm(emptyReqForm); setNationalCard(null); if (fileInputRef.current) fileInputRef.current.value = ''; if (onSubmitted) await onSubmitted();
     } catch (err) { flash('error', err?.message || 'ثبت درخواست انجام نشد.'); } finally { setSubmittingReq(false); }
   };
@@ -159,6 +192,19 @@ export function AgentRequestForm({ openRequest, rejectedRequest, purchaseCount =
               <FormRow label="شهر" required><input value={reqForm.city} onChange={(e) => setReqForm({ ...reqForm, city: e.target.value })} placeholder="مثلاً: بابل" required /></FormRow>
               <FormRow label="حوزه فعالیت" required><input value={reqForm.activity_field} onChange={(e) => setReqForm({ ...reqForm, activity_field: e.target.value })} placeholder="مثلاً: فروش نرم‌افزار و خدمات IT" required /></FormRow>
               <FormRow label="توضیحات (اختیاری)"><textarea value={reqForm.description} onChange={(e) => setReqForm({ ...reqForm, description: e.target.value })} placeholder="توضیح کوتاه درباره سابقه یا شبکه فروش خود" /></FormRow>
+              <FormRow label="کد معرف مدیر فروش (اختیاری)" hint="اگر با معرفی یکی از مدیران فروش کارویتا اینجا را ثبت می‌کنید، کد اختصاصی او را وارد کنید تا پس از تایید، به تیم همان مدیر متصل شوید.">
+                <input
+                  style={{ direction: 'ltr', textAlign: 'left' }}
+                  value={reqForm.sales_manager_code}
+                  onChange={(e) => onManagerCodeChange(e.target.value.toUpperCase())}
+                  onBlur={(e) => checkManagerCode(e.target.value)}
+                  placeholder="مثلاً: ALIREZAEI"
+                  autoCapitalize="characters"
+                />
+                {managerCodeState.checking ? (<span style={{ fontSize: 12, color: '#64748b' }}>در حال بررسی کد…</span>) : null}
+                {managerCodeState.valid === true ? (<span style={{ fontSize: 12, color: '#166534' }}>✓ معتبر — مدیر فروش: {managerCodeState.managerName}</span>) : null}
+                {managerCodeState.valid === false ? (<span style={{ fontSize: 12, color: '#991b1b' }}>{managerCodeState.message || 'کد معرف مدیر فروش معتبر نیست.'}</span>) : null}
+              </FormRow>
               <div className="affiliate-panel__form-actions" style={{ display: 'flex', gap: 8 }}>
                 <button type="submit" style={btnPrimary} disabled={submittingReq || loadingPrefill}>{submittingReq ? 'در حال ارسال…' : 'ثبت درخواست'}</button>
                 <button type="button" style={btnGhost} onClick={closeForm} disabled={submittingReq}>انصراف</button>

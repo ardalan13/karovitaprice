@@ -565,6 +565,8 @@ export function AdminAffiliateConsole() {
                     <th style={th}>وضعیت</th>
                     <th style={th}>کد ملی</th>
                     <th style={th}>کد معرف</th>
+                    <th style={th}>کد مدیر فروش</th>
+                    <th style={th}>مدیر بالاسری</th>
                     <th style={th}>فروش</th>
                     <th style={th}>مشتری تاییدشده</th>
                     <th style={th}>تاریخ تایید</th>
@@ -598,6 +600,8 @@ export function AdminAffiliateConsole() {
                         </td>
                         <td style={td} dir="ltr">{r.national_code || '—'}</td>
                         <td style={td} dir="ltr">{r.referral_code || '—'}</td>
+                        <td style={td} dir="ltr">{r.affiliate_role === 'manager' ? (r.sales_manager_code || '—') : '—'}</td>
+                        <td style={td}>{r.parent_manager_name || '—'}</td>
                         <td style={td}>{faNum(r.total_referrals || 0)} (در انتظار: {faNum(r.pending_referrals || 0)})</td>
                         <td style={td}>{faNum(r.verified_customers_count || 0)}</td>
                         <td style={td}>{formatDate(r.affiliate_approved_at || r.outcome_reviewed_at)}</td>
@@ -821,6 +825,11 @@ function RequestCard({ r, onApprove, onReject, onFullProfile, showEvidence = fal
             {showIdentity ? (<>{' | '}کد ملی: <span dir="ltr">{nationalCode || '—'}</span>{' | '}عکس کارت ملی: {hasCard ? 'ثبت شده' : 'ثبت نشده'}</>) : null}
             <br />
             تاریخ ثبت: {formatDate(r.created_at)}
+            {r.sales_manager ? (
+              <><br />کد معرف مدیر فروش: <span dir="ltr">{r.sales_manager.sales_manager_code || r.sales_manager_code || '—'}</span> ({r.sales_manager.full_name})</>
+            ) : r.sales_manager_code ? (
+              <><br />کد معرف مدیر فروش: <span dir="ltr">{r.sales_manager_code}</span> (مدیر یافت نشد)</>
+            ) : null}
             {r.description ? <><br />توضیحات متقاضی: {r.description}</> : null}
             {showEvidence && r.qualification_snapshot ? (
               <>

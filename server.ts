@@ -10,6 +10,8 @@ import { globalApiLimiter } from './server/rateLimiters';
 import { getHealthStatus } from './server/healthCheck';
 import { startNotificationScheduler } from './server/notificationScheduler';
 import { backfillAgentReferralCodes, migrateLegacyAgentAttributions } from './server/affiliate/hierarchyService';
+import { backfillSalesManagerCodes } from './server/affiliate/managerCodeService';
+import { dedupeNationalCodes } from './server/nationalCodeService';
 
 async function startServer() {
   initServerLogger();
@@ -24,12 +26,30 @@ async function startServer() {
   }
 
   try {
+    const { assigned, total } = backfillSalesManagerCodes();
+    if (assigned > 0) {
+      console.log(`[DB Migration] sales manager codes assigned: ${assigned}/${total}`);
+    }
+  } catch (err: any) {
+    console.warn('[DB Migration] sales manager code backfill failed:', err?.message || err);
+  }
+
+  try {
     const { moved } = migrateLegacyAgentAttributions();
     if (moved > 0) {
       console.log(`[DB Migration] legacy agent attributions moved: ${moved}`);
     }
   } catch (err: any) {
     console.warn('[DB Migration] legacy agent attribution migration failed:', err?.message || err);
+  }
+
+  try {
+    const { duplicates } = dedupeNationalCodes();
+    if (duplicates > 0) {
+      console.log(`[DB Migration] duplicate national codes cleared: ${duplicates}`);
+    }
+  } catch (err: any) {
+    console.warn('[DB Migration] national code dedupe failed:', err?.message || err);
   }
 
   const app = express();

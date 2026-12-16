@@ -33,6 +33,7 @@ function existingCodes(): Set<string> {
   for (const u of db.users) {
     if (u.referral_code) used.add(u.referral_code.toUpperCase());
     if (u.agent_referral_code) used.add(u.agent_referral_code.toUpperCase());
+    if (u.sales_manager_code) used.add(u.sales_manager_code.toUpperCase());
   }
   return used;
 }

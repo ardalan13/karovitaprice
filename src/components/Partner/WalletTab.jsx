@@ -67,6 +67,7 @@ const fieldStyle = { marginBottom: 14 };
 const TX_TYPES = {
   DIRECT_COMMISSION: 'پورسانت فروش مستقیم',
   MANAGER_COMMISSION: 'پورسانت مدیریت شبکه',
+  COMMISSION_REVERSAL: 'برگشت پورسانت',
   WITHDRAWAL_LOCK: 'بلوکه برای تسویه',
   WITHDRAWAL_COMPLETED: 'تسویه پرداخت‌شده',
   WITHDRAWAL_REFUND: 'بازگشت وجه ردشده',
@@ -204,7 +205,7 @@ export function WalletTab() {
           </div>
         </div>
         <div className="wallet-tab__commission">
-          نرخ پورسانت فعلی: نماینده {faNum(commission.agent_commission_rate ?? 0)}٪ | مدیر فروش {faNum(commission.manager_commission_rate ?? 0)}٪ | حداقل برداشت {faMoney(minWithdrawal)}
+          نرخ پورسانت فعلی: نماینده {faNum(commission.agent_commission_rate ?? 0)}٪ | مدیر فروش {faNum(commission.manager_commission_rate ?? 5)}٪ | پاداش تیمی نماینده {faNum(commission.team_incentive_rate ?? 0)}٪ | حداقل برداشت {faMoney(minWithdrawal)}
         </div>
       </div>
 

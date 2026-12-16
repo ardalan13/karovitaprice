@@ -271,11 +271,12 @@ function buildContractPartyTwo(user: User, company?: Company | null): ContractPa
 }
 
 export function getCommissionSettings() {
-  const s = db.affiliateCommissionSettings || { agent_commission_rate: 20, manager_commission_rate: 5 };
+  const s = db.affiliateCommissionSettings;
   return {
-    agent_commission_rate: Number(s.agent_commission_rate ?? 20),
-    manager_commission_rate: Number(s.manager_commission_rate ?? 5),
-    min_withdrawal_amount: Number(s.min_withdrawal_amount ?? 100000),
+    agent_commission_rate: Number(s?.agent_commission_rate ?? 20),
+    manager_commission_rate: Number(s?.manager_commission_rate ?? 5),
+    team_incentive_rate: Number(s?.team_incentive_rate ?? 0),
+    min_withdrawal_amount: Number(s?.min_withdrawal_amount ?? 100000),
   };
 }
 

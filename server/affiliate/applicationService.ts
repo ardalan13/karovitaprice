@@ -1,7 +1,9 @@
 import { db, AffiliateApplication, AffiliateApplicationType } from '../db';
 import { getEffectiveAffiliateRole, normalizeIranMobile, normalizeNationalCode, isValidIranianNationalCode } from './authService';
 import { countDistinctVerifiedCustomers, getDistinctVerifiedSalesForAgent } from './salesService';
+import { findActiveSalesManagerByCode } from './managerCodeService';
 import { getReferredUsers, countReferredPaidOrders } from '../referralService';
+import { findNationalCodeConflict, NATIONAL_CODE_TAKEN_MESSAGE } from '../nationalCodeService';
 
 const rawMinConfirmedPurchases = Number(process.env.AGENT_REQUEST_MIN_CONFIRMED_PURCHASES ?? 0);
 export const MIN_CONFIRMED_PURCHASES_FOR_AGENT = Number.isFinite(rawMinConfirmedPurchases) && rawMinConfirmedPurchases > 0
@@ -26,6 +28,8 @@ export interface SubmitAgentRequestInput {
   city: string;
   activity_field: string;
   description?: string | null;
+  /** کد معرف مدیر فروش (اختیاری) — برای اتصال پس از تایید */
+  sales_manager_code?: string | null;
 }
 
 export function getAgentApplicationPrefill(userId: number) {
@@ -114,8 +118,22 @@ export function submitAgentRequest(
   if (!isValidIranianNationalCode(nationalCode)) {
     return { ok: false, status: 400, code: 'INVALID_NATIONAL_CODE', error: 'کد ملی معتبر ۱۰ رقمی وارد کنید.' };
   }
+  // قید یکتایی کد ملی: هر کد ملی فقط برای یک حساب
+  const nationalConflict = findNationalCodeConflict(nationalCode, user.id);
+  if (nationalConflict) {
+    return { ok: false, status: 409, code: 'NATIONAL_CODE_TAKEN', error: NATIONAL_CODE_TAKEN_MESSAGE };
+  }
   if (!input.national_id_card?.path) {
     return { ok: false, status: 400, code: 'NATIONAL_ID_CARD_REQUIRED', error: 'آپلود عکس کارت ملی الزامی است.' };
+  }
+
+  // کد معرف مدیر فروش (اختیاری): اگر وارد شده باشد باید متعلق به یک مدیر فروش فعال باشد
+  const rawManagerCode = String(input.sales_manager_code || '').trim();
+  let salesManagerId: number | null = null;
+  if (rawManagerCode) {
+    const lookup = findActiveSalesManagerByCode(rawManagerCode, user.id);
+    if (!lookup.ok) return { ok: false, status: lookup.status, code: lookup.code, error: lookup.error };
+    salesManagerId = lookup.manager.id;
   }
 
   const now = new Date().toISOString();
@@ -133,6 +151,8 @@ export function submitAgentRequest(
     city,
     activity_field: activityField,
     description,
+    sales_manager_code: rawManagerCode ? rawManagerCode.toUpperCase() : null,
+    sales_manager_id: salesManagerId,
     created_at: now,
     updated_at: now,
   };
@@ -285,6 +305,7 @@ export function getAffiliateDashboardSummary(userId: number) {
     effective_role: effectiveRole,
     affiliate_role: user.affiliate_role || 'user',
     referral_code: user.referral_code || null,
+    sales_manager_code: user.sales_manager_code || null,
     parent_manager_id: user.parent_manager_id || null,
     referred_count: referredCount,
     progress: {
