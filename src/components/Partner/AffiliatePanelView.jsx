@@ -13,6 +13,7 @@ import {
   AlertCircle,
   XCircle,
   X,
+  ChevronDown,
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { AgentRequestForm } from './AgentRequestForm';
@@ -54,6 +55,19 @@ const STATUS_BADGES = {
   rejected: { label: 'رد شده', bg: '#fee2e2', color: '#991b1b', icon: XCircle },
 };
 
+const ORDER_STATUS_MAP = {
+  paid: { label: 'پرداخت شده', bg: '#dcfce7', color: '#166534' },
+  pending: { label: 'در انتظار پرداخت', bg: '#fef9c3', color: '#854d0e' },
+  failed: { label: 'ناموفق', bg: '#fee2e2', color: '#991b1b' },
+  cancelled: { label: 'لغو شده', bg: '#f1f5f9', color: '#64748b' },
+};
+
+const COMMISSION_STATUS_MAP = {
+  pending: { label: 'در انتظار تسویه (۱۴ روز)', bg: '#fef3c7', color: '#92400e' },
+  settled: { label: 'تسویه شده', bg: '#dcfce7', color: '#166534' },
+  reversed: { label: 'برگشت خورده', bg: '#fee2e2', color: '#991b1b' },
+};
+
 const emptyForm = {
   customer_name: '',
   customer_phone: '',
@@ -70,7 +84,9 @@ const emptyForm = {
  */
 export function AffiliatePanelView() {
   const [dash, setDash] = useState(null);
-  const [referrals, setReferrals] = useState([]);
+  const [overview, setOverview] = useState(null);
+  const [expandedGroups, setExpandedGroups] = useState(new Set());
+  const [expandedCustomers, setExpandedCustomers] = useState(new Set());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [msg, setMsg] = useState({ type: '', text: '' });
@@ -87,9 +103,19 @@ export function AffiliatePanelView() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [d, r] = await Promise.all([api('/me/dashboard'), api('/referrals/my')]);
+      const d = await api('/me/dashboard');
+      const effectiveRole = d?.user?.effective_role;
+      const r = ['agent', 'manager', 'admin'].includes(effectiveRole)
+        ? await api('/referrals/overview')
+        : null;
       setDash(d);
-      setReferrals(r.referrals || []);
+      setOverview(r || null);
+      if (r?.groups?.length) {
+        const selfGroup = r.groups.find((g) => g.is_self) || r.groups[0];
+        if (selfGroup) {
+          setExpandedGroups((prev) => (prev.size === 0 ? new Set([selfGroup.agent_id]) : prev));
+        }
+      }
       const c = d?.contract || null;
       if (c && c.required_level) {
         const needAccept = !c.accepted;
@@ -127,6 +153,15 @@ export function AffiliatePanelView() {
   const flash = (type, text) => {
     setMsg({ type, text });
     if (text) setTimeout(() => setMsg({ type: '', text: '' }), 6000);
+  };
+
+  const toggleSetValue = (setter, value) => {
+    setter((prev) => {
+      const next = new Set(prev);
+      if (next.has(value)) next.delete(value);
+      else next.add(value);
+      return next;
+    });
   };
 
   const submitSale = async (e) => {
@@ -197,6 +232,7 @@ export function AffiliatePanelView() {
 
   const referralOrigin = typeof window !== 'undefined' ? window.location.origin : '';
   const agentReferralCode = user.agent_referral_code || '';
+  const groups = overview?.groups || [];
 
   return (
     <>
@@ -399,54 +435,178 @@ export function AffiliatePanelView() {
               <div className="affiliate-panel__section-heading">
                 <ShoppingBag size={20} />
                 <h3>تاریخچه معرفی‌ها</h3>
-                <span>{faNum(referrals.length)} معرفی</span>
+                <span>{faNum(groups.reduce((s, g) => s + g.customers_count, 0))} مشتری</span>
               </div>
               <button type="button" className="affiliate-panel__button affiliate-panel__button--secondary" onClick={load}>
                 <RefreshCw size={14} /> بروزرسانی
               </button>
             </div>
-            {referrals.length === 0 ? (
+            {groups.length === 0 || groups.every((g) => g.customers_count === 0) ? (
               <div className="affiliate-panel__empty">
                 <ShoppingBag size={36} color="#cbd5e1" />
                 <p>هنوز مشتری‌ای ثبت نکرده‌اید.</p>
               </div>
             ) : (
-              <div className="affiliate-panel__table-wrap">
-                <table className="affiliate-panel__table">
-                  <thead>
-                    <tr className="affiliate-panel__tr">
-                      <th className="affiliate-panel__th">مشتری</th>
-                      <th className="affiliate-panel__th">موبایل</th>
-                      <th className="affiliate-panel__th">محصول</th>
-                      <th className="affiliate-panel__th">مبلغ</th>
-                      <th className="affiliate-panel__th">فاکتور</th>
-                      <th className="affiliate-panel__th">تاریخ</th>
-                      <th className="affiliate-panel__th">وضعیت</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {referrals.map((r) => {
-                      const st = STATUS_BADGES[r.verification_status] || STATUS_BADGES.pending;
-                      const StIcon = st.icon;
-                      return (
-                        <tr key={r.id}>
-                          <td>{r.customer_name}</td>
-                          <td dir="ltr">{r.customer_phone}</td>
-                          <td>{r.product_name}</td>
-                          <td className="affiliate-panel__amount">{faMoney(r.sale_amount)}</td>
-                          <td>{r.invoice_ref || '—'}</td>
-                          <td>{formatDate(r.created_at)}</td>
-                          <td>
-                            <span style={{ ...badgeStyle, background: st.bg, color: st.color }}>
-                              <StIcon size={13} style={{ verticalAlign: 'middle', marginLeft: 4 }} />
-                              {st.label}
+              <div className="affiliate-panel__tree">
+                {groups.map((g) => {
+                  const gOpen = expandedGroups.has(g.agent_id);
+                  const gKey = `g${g.agent_id}`;
+                  const commissionBadge =
+                    g.commission_total > 0
+                      ? { bg: '#dcfce7', color: '#166534' }
+                      : g.customers_count > 0
+                        ? { bg: '#f1f5f9', color: '#94a3b8' }
+                        : null;
+                  return (
+                    <div key={g.agent_id} className={`affiliate-panel__agent-group${g.is_self ? ' affiliate-panel__agent-group--self' : ''}`}>
+                      <button
+                        type="button"
+                        className="affiliate-panel__agent-toggle"
+                        onClick={() => toggleSetValue(setExpandedGroups, g.agent_id)}
+                        aria-expanded={gOpen}
+                      >
+                        <ChevronDown size={16} className="affiliate-panel__chevron" />
+                        <div className="affiliate-panel__agent-meta">
+                          <div className="affiliate-panel__agent-name">
+                            {g.is_self ? 'مشتریان من' : g.name}
+                            <span dir="ltr" className="affiliate-panel__agent-code">{g.agent_referral_code || ''}</span>
+                          </div>
+                          <div className="affiliate-panel__agent-sub">
+                            {!g.is_self && g.mobile && <span dir="ltr">{g.mobile}</span>}
+                            <span>{faNum(g.customers_count)} مشتری</span>
+                            {g.paying_customers_count > 0 && (
+                              <span>{faNum(g.paying_customers_count)} خریدار</span>
+                            )}
+                            <span className="affiliate-panel__agent-commission">
+                              پورسانت: <b>{faMoney(g.commission_total)}</b>
                             </span>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+                            {g.commission_pending > 0 && (
+                              <span className="affiliate-panel__agent-pending">({faMoney(g.commission_pending)} در انتظار تسویه)</span>
+                            )}
+                          </div>
+                        </div>
+                      </button>
+                      {gOpen && (
+                        <div className="affiliate-panel__customers">
+                          {g.customers.length === 0 ? (
+                            <div className="affiliate-panel__tree-empty">مشتری‌ای برای این نماینده ثبت نشده است.</div>
+                          ) : (
+                            g.customers.map((c) => {
+                              const cKey = `${gKey}:${c.key}`;
+                              const cOpen = expandedCustomers.has(cKey);
+                              const cCommission =
+                                c.commission_total > 0
+                                  ? { bg: '#dcfce7', color: '#166534' }
+                                  : null;
+                              return (
+                                <div key={cKey} className="affiliate-panel__customer-row">
+                                  <button
+                                    type="button"
+                                    className="affiliate-panel__customer-toggle"
+                                    onClick={() => toggleSetValue(setExpandedCustomers, cKey)}
+                                    aria-expanded={cOpen}
+                                  >
+                                    <ChevronDown size={14} className="affiliate-panel__chevron" />
+                                    <div className="affiliate-panel__customer-meta">
+                                      <div className="affiliate-panel__customer-name">
+                                        {c.name || 'مشتری مهمان'}
+                                        <span dir="ltr" className="affiliate-panel__customer-mobile">{c.mobile}</span>
+                                      </div>
+                                      <div className="affiliate-panel__customer-sub">
+                                        <span>{faNum(c.purchases_count)} خرید</span>
+                                        {c.paid_purchases_count > 0 && (
+                                          <span>{faNum(c.paid_purchases_count)} پرداخت‌شده</span>
+                                        )}
+                                        <span className="affiliate-panel__customer-amount">
+                                          جمع مبالغ پرداختی: <b>{faMoney(c.total_paid_amount)}</b>
+                                        </span>
+                                        {cCommission && (
+                                          <span className="affiliate-panel__customer-commission">
+                                            {faMoney(c.commission_total)} پورسانت
+                                          </span>
+                                        )}
+                                      </div>
+                                    </div>
+                                  </button>
+                                  {cOpen && (
+                                    <div className="affiliate-panel__purchases">
+                                      {c.registered_at && (
+                                        <div className="affiliate-panel__purchase-extra">
+                                          <span>تاریخ ثبت: {formatDate(c.registered_at)}</span>
+                                          {c.national_code_masked && (
+                                            <span dir="ltr">کد ملی: {c.national_code_masked}</span>
+                                          )}
+                                          {!c.is_platform_user && (
+                                            <span className="affiliate-panel__purchase-extra-note">(مشتری دستی — بدون حساب کاربری)</span>
+                                          )}
+                                        </div>
+                                      )}
+                                      {c.purchases.length === 0 ? (
+                                        <div className="affiliate-panel__tree-empty">خریدی ثبت نشده است.</div>
+                                      ) : (
+                                        <div className="affiliate-panel__table-wrap">
+                                          <table className="affiliate-panel__table">
+                                            <thead>
+                                              <tr className="affiliate-panel__tr">
+                                                <th className="affiliate-panel__th">محصول</th>
+                                                <th className="affiliate-panel__th">مبلغ</th>
+                                                <th className="affiliate-panel__th">وضعیت</th>
+                                                <th className="affiliate-panel__th">پورسانت شما</th>
+                                                <th className="affiliate-panel__th">فاکتور</th>
+                                                <th className="affiliate-panel__th">تاریخ</th>
+                                              </tr>
+                                            </thead>
+                                            <tbody>
+                                              {c.purchases.map((p) => {
+                                                const st = p.kind === 'order'
+                                                  ? (ORDER_STATUS_MAP[p.status] || ORDER_STATUS_MAP.pending)
+                                                  : (STATUS_BADGES[p.status] || STATUS_BADGES.pending);
+                                                const StIcon = st.icon || Clock;
+                                                const comm = p.commission_status && p.commission_amount > 0
+                                                  ? (COMMISSION_STATUS_MAP[p.commission_status] || COMMISSION_STATUS_MAP.settled)
+                                                  : null;
+                                                return (
+                                                  <tr key={`${p.kind}-${p.id}`}>
+                                                    <td>{p.title}</td>
+                                                    <td className="affiliate-panel__amount" dir="ltr">{faMoney(p.amount)}</td>
+                                                    <td>
+                                                      <span style={{ ...badgeStyle, background: st.bg, color: st.color }}>
+                                                        <StIcon size={13} style={{ verticalAlign: 'middle', marginLeft: 4 }} />
+                                                        {st.label}
+                                                      </span>
+                                                    </td>
+                                                    <td>
+                                                      {comm ? (
+                                                        <>
+                                                          <div dir="ltr" className="affiliate-panel__commission-amount">{faMoney(p.commission_amount)}</div>
+                                                          <span className="affiliate-panel__commission-status" style={{ background: comm.bg, color: comm.color }}>
+                                                            {comm.label}
+                                                          </span>
+                                                        </>
+                                                      ) : (
+                                                        <span className="affiliate-panel__commission-none">—</span>
+                                                      )}
+                                                    </td>
+                                                    <td>{p.invoice_ref || '—'}</td>
+                                                    <td>{formatDate(p.date)}</td>
+                                                  </tr>
+                                                );
+                                              })}
+                                            </tbody>
+                                          </table>
+                                        </div>
+                                      )}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>

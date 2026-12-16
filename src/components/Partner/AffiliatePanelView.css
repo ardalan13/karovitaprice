@@ -289,3 +289,249 @@
     transform: none;
   }
 }
+
+/* ============================================================================
+   تاریخچه معرفی‌ها — Accordion سلسله‌مراتبی (نمایندگان / مشتریان / خریدها)
+   ========================================================================== */
+.affiliate-panel__tree {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.affiliate-panel__agent-group {
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #ffffff;
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  transition: border-color 0.15s ease;
+}
+
+.affiliate-panel__agent-group--self {
+  border-color: #cbd5e1;
+  background: #fafcff;
+}
+
+.affiliate-panel__agent-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  background: #f8fafc;
+  border: none;
+  cursor: pointer;
+  text-align: start;
+  font-family: inherit;
+  transition: background 0.15s ease;
+}
+
+.affiliate-panel__agent-toggle:hover {
+  background: #f1f5f9;
+}
+
+.affiliate-panel__agent-group--self .affiliate-panel__agent-toggle {
+  background: #f0f7ff;
+}
+
+.affiliate-panel__agent-group--self .affiliate-panel__agent-toggle:hover {
+  background: #e0effe;
+}
+
+.affiliate-panel__chevron {
+  transition: transform 0.2s ease;
+  flex-shrink: 0;
+  color: #64748b;
+}
+
+[aria-expanded="true"] > .affiliate-panel__chevron {
+  transform: rotate(180deg);
+}
+
+.affiliate-panel__agent-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.affiliate-panel__agent-name {
+  font-weight: 700;
+  font-size: 14.5px;
+  color: #0f172a;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.affiliate-panel__agent-code {
+  font-size: 11.5px;
+  font-family: ui-monospace, monospace;
+  background: #e2e8f0;
+  border-radius: 6px;
+  padding: 2px 8px;
+  color: #334155;
+  font-weight: 600;
+}
+
+.affiliate-panel__agent-sub {
+  margin-top: 5px;
+  font-size: 12.5px;
+  color: #64748b;
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.affiliate-panel__agent-commission {
+  color: #166534;
+}
+
+.affiliate-panel__agent-pending {
+  color: #b45309;
+  font-size: 11.5px;
+}
+
+.affiliate-panel__customers {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid #e2e8f0;
+  background: #ffffff;
+}
+
+.affiliate-panel__customer-row {
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.affiliate-panel__customer-row:last-child {
+  border-bottom: none;
+}
+
+.affiliate-panel__customer-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 20px;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  text-align: start;
+  font-family: inherit;
+  transition: background 0.15s ease;
+}
+
+.affiliate-panel__customer-toggle:hover {
+  background: #f8fafc;
+}
+
+.affiliate-panel__customer-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.affiliate-panel__customer-name {
+  font-weight: 600;
+  font-size: 13.5px;
+  color: #1e293b;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.affiliate-panel__customer-mobile {
+  font-size: 12px;
+  color: #64748b;
+  font-family: ui-monospace, monospace;
+  font-weight: 400;
+}
+
+.affiliate-panel__customer-sub {
+  margin-top: 4px;
+  font-size: 12px;
+  color: #64748b;
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.affiliate-panel__customer-amount {
+  color: #0f172a;
+}
+
+.affiliate-panel__customer-commission {
+  color: #166534;
+  font-weight: 600;
+}
+
+.affiliate-panel__purchases {
+  padding: 12px 24px 16px 24px;
+  background: #fafafa;
+  border-top: 1px dashed #e2e8f0;
+}
+
+.affiliate-panel__purchase-extra {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: #475569;
+  margin-bottom: 10px;
+  background: #ffffff;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+}
+
+.affiliate-panel__purchase-extra-note {
+  color: #94a3b8;
+  font-size: 11px;
+}
+
+.affiliate-panel__commission-amount {
+  font-weight: 700;
+  color: #166534;
+  font-size: 12.5px;
+}
+
+.affiliate-panel__commission-status {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-size: 10.5px;
+  font-weight: 600;
+  margin-top: 3px;
+}
+
+.affiliate-panel__commission-none {
+  color: #94a3b8;
+}
+
+.affiliate-panel__tree-empty {
+  padding: 16px;
+  color: #94a3b8;
+  font-size: 13px;
+  text-align: center;
+}
+
+@media (max-width: 600px) {
+  .affiliate-panel__agent-toggle {
+    padding: 12px;
+  }
+  .affiliate-panel__customer-toggle {
+    padding: 10px 12px;
+  }
+  .affiliate-panel__purchases {
+    padding: 10px 12px 14px 12px;
+  }
+  .affiliate-panel__agent-sub,
+  .affiliate-panel__customer-sub {
+    gap: 6px;
+    font-size: 11.5px;
+  }
+}
+

@@ -3,6 +3,15 @@ import path from 'path';
 import { ERPModule, IndustryPreset, Coupon, INITIAL_ERP_MODULES, INITIAL_PRESETS, INITIAL_COUPONS } from './configuratorData';
 import { calculateSubscriptionMonths, DAYS_IN_MONTH } from './subscriptionPeriod';
 
+export function normalizeNationalCodeInput(input?: string | null): string {
+  return String(input ?? '')
+    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .replace(/\D/g, '');
+}
+
+export const NATIONAL_CODE_TAKEN_MESSAGE = 'این کد ملی قبلاً در سیستم ثبت شده است.';
+
 export interface User {
   id: number;
   mobile: string;
@@ -921,6 +930,15 @@ class Database {
   }
 
   public saveToFile() {
+    if (this.appliedMigrations.national_code_unique_v1) {
+      const seen = new Set<string>();
+      for (const user of this.users) {
+        const code = normalizeNationalCodeInput(user.national_code);
+        if (!code || user.deleted_at) continue;
+        if (seen.has(code)) throw new Error(NATIONAL_CODE_TAKEN_MESSAGE);
+        seen.add(code);
+      }
+    }
     try {
       const dir = path.dirname(DB_FILE_PATH);
       if (!fs.existsSync(dir)) {

@@ -2,6 +2,7 @@ import { db, AffiliateApplication, AffiliateApplicationType } from '../db';
 import { getEffectiveAffiliateRole, normalizeIranMobile, normalizeNationalCode, isValidIranianNationalCode } from './authService';
 import { countDistinctVerifiedCustomers, getDistinctVerifiedSalesForAgent } from './salesService';
 import { getReferredUsers, countReferredPaidOrders } from '../referralService';
+import { findNationalCodeConflict, NATIONAL_CODE_TAKEN_MESSAGE } from '../nationalCodeService';
 
 const rawMinConfirmedPurchases = Number(process.env.AGENT_REQUEST_MIN_CONFIRMED_PURCHASES ?? 0);
 export const MIN_CONFIRMED_PURCHASES_FOR_AGENT = Number.isFinite(rawMinConfirmedPurchases) && rawMinConfirmedPurchases > 0
@@ -113,6 +114,11 @@ export function submitAgentRequest(
   const nationalCode = normalizeNationalCode(input.national_code ?? user.national_code ?? undefined);
   if (!isValidIranianNationalCode(nationalCode)) {
     return { ok: false, status: 400, code: 'INVALID_NATIONAL_CODE', error: 'کد ملی معتبر ۱۰ رقمی وارد کنید.' };
+  }
+  // قید یکتایی کد ملی: هر کد ملی فقط برای یک حساب
+  const nationalConflict = findNationalCodeConflict(nationalCode, user.id);
+  if (nationalConflict) {
+    return { ok: false, status: 409, code: 'NATIONAL_CODE_TAKEN', error: NATIONAL_CODE_TAKEN_MESSAGE };
   }
   if (!input.national_id_card?.path) {
     return { ok: false, status: 400, code: 'NATIONAL_ID_CARD_REQUIRED', error: 'آپلود عکس کارت ملی الزامی است.' };

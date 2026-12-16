@@ -74,6 +74,7 @@ import { createAffiliateRouter } from './affiliate/routes';
 import { getEffectiveAffiliateRole } from './affiliate/authService';
 import { getAffiliateDashboardSummary } from './affiliate/applicationService';
 import { attributePaidOrderToAgent } from './affiliate/onlineAttribution';
+import { assertNationalCodeAvailable, normalizeNationalCodeInput } from './nationalCodeService';
 
 const JWT_SECRET = process.env.APP_KEY || 'secret_key_owj_abri_123';
 const router = Router();
@@ -766,14 +767,18 @@ router.post('/profile/otp/verify', authMiddleware, otpVerifyLimiter, (req: Reque
 
 router.put('/profile', authMiddleware, (req: Request, res: Response) => {
   const user = (req as any).user as User;
+  const cleanNationalCode = normalizeNationalCodeInput(req.body.national_code);
+  if (cleanNationalCode && cleanNationalCode.length !== 10 && cleanNationalCode.length !== 11) {
+    return res.status(422).json({ message: 'کد ملی باید ۱۰ رقم و شناسه ملی شرکت باید ۱۱ رقم باشد.' });
+  }
+  const nationalCheck = assertNationalCodeAvailable(cleanNationalCode, user.id);
+  if (!nationalCheck.ok) {
+    return res.status(409).json({ code: 'NATIONAL_CODE_TAKEN', message: nationalCheck.message });
+  }
   user.first_name = String(req.body.first_name || '').trim();
   user.last_name = String(req.body.last_name || '').trim();
   user.email = String(req.body.email || '').trim() || null;
   user.job_title = String(req.body.job_title || '').trim();
-  const cleanNationalCode = toEnglishDigits(String(req.body.national_code || '')).replace(/\D/g, '').trim();
-  if (cleanNationalCode && cleanNationalCode.length !== 10 && cleanNationalCode.length !== 11) {
-    return res.status(422).json({ message: 'کد ملی باید ۱۰ رقم و شناسه ملی شرکت باید ۱۱ رقم باشد.' });
-  }
   user.national_code = cleanNationalCode || null;
   user.updated_at = new Date().toISOString();
   db.save();
@@ -3457,17 +3462,31 @@ const handleAdminUserUpdate = (req: Request, res: Response) => {
     address,
   } = req.body;
 
+  // اعتبارسنجی کد ملی قبل از هر تغییر (تا درخواست ناموفق چیزی را تغییر ندهد)
+  let nextNationalCode: string | null | undefined;
+  if (national_code !== undefined) {
+    nextNationalCode = normalizeNationalCodeInput(national_code) || null;
+  } else if (national_id !== undefined) {
+    const cleanNat = normalizeNationalCodeInput(national_id);
+    if (cleanNat.length === 10) {
+      nextNationalCode = cleanNat;
+    }
+  }
+  if (nextNationalCode !== undefined && nextNationalCode !== (targetUser.national_code || null)) {
+    const nationalCheck = assertNationalCodeAvailable(nextNationalCode, targetUserId);
+    if (!nationalCheck.ok) {
+      return res.status(409).json({ code: 'NATIONAL_CODE_TAKEN', message: nationalCheck.message });
+    }
+  }
+
   if (first_name !== undefined) targetUser.first_name = String(first_name).trim();
   if (last_name !== undefined) targetUser.last_name = String(last_name).trim();
   if (email !== undefined) targetUser.email = String(email).trim() || null;
   if (job_title !== undefined) targetUser.job_title = String(job_title).trim();
   if (national_code !== undefined) {
-    targetUser.national_code = toEnglishDigits(String(national_code || '')).replace(/\D/g, '').trim() || null;
-  } else if (national_id !== undefined) {
-    const cleanNat = toEnglishDigits(String(national_id || '')).replace(/\D/g, '').trim();
-    if (cleanNat.length === 10) {
-      targetUser.national_code = cleanNat;
-    }
+    targetUser.national_code = nextNationalCode;
+  } else if (national_id !== undefined && nextNationalCode) {
+    targetUser.national_code = nextNationalCode;
   }
 
   // Mobile normalization & uniqueness check

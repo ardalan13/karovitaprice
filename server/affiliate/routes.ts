@@ -20,6 +20,7 @@ import {
   getAgentApplicationPrefill,
 } from './applicationService';
 import { createReferralSale, listMyReferrals } from './salesService';
+import { getReferralOverviewForUser } from './referralOverview';
 import { STANDARD_REJECTION_REASONS } from './rejectionReasons';
 import {
   getAffiliateAdminStats,
@@ -363,6 +364,20 @@ export function createAffiliateRouter(
     const user = (req as any).user as User;
     const referrals = listMyReferrals(user.id);
     return res.json({ count: referrals.length, referrals });
+  });
+
+  // 3a. نمای کلی مشتریان معرفی‌شده و خریدهایشان (نماینده / مدیر فروش)
+  // دسترسی فقط بر اساس توکن؛ هیچ agent_id از کلاینت پذیرفته نمی‌شود.
+  router.get('/referrals/overview', authMiddleware, (req: Request, res: Response) => {
+    const user = (req as any).user as User;
+    if (!isAgentOrManager(user)) {
+      return res.status(403).json({
+        code: 'AGENT_ROLE_REQUIRED',
+        message: 'دسترسی فقط برای نمایندگان تاییدشده، مدیران فروش یا ادمین مجاز است.',
+      });
+    }
+    const overview = getReferralOverviewForUser(user.id);
+    return res.json(overview);
   });
 
   // ============================================================================
