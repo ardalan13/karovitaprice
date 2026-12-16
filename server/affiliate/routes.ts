@@ -47,6 +47,17 @@ import {
   getLatestAcceptance,
   getCommissionSettings,
 } from './contractService';
+import {
+  getWalletSummary,
+  listWalletTransactions,
+  getLastPayoutDestination,
+  listMyPayouts,
+  createPayoutRequest,
+  listAdminPayouts,
+  reviewPayoutRequest,
+  releasePendingCommissionsForWallet,
+  releasePendingForSale,
+} from './walletService';
 import { AffiliateContractLevel } from '../db';
 import { getClientIp, getUserAgent } from '../auditLogger';
 
@@ -354,6 +365,57 @@ export function createAffiliateRouter(
   });
 
   // ============================================================================
+  // 3b. WALLET & PAYOUTS (/api/wallet/*)
+  // ============================================================================
+  router.get('/wallet/me', authMiddleware, (req: Request, res: Response) => {
+    const user = (req as any).user as User;
+    const role = getEffectiveAffiliateRole(user);
+    if (role !== 'agent' && role !== 'manager' && user.role !== 'admin') {
+      return res.status(403).json({
+        code: 'AFFILIATE_ROLE_REQUIRED',
+        message: 'کیف پول فقط برای نمایندگان و مدیران فروش فعال است.',
+      });
+    }
+    return res.json({
+      wallet: getWalletSummary(user.id),
+      transactions: listWalletTransactions(user.id),
+      last_destination: getLastPayoutDestination(user.id),
+      payouts: listMyPayouts(user.id),
+    });
+  });
+
+  router.post('/wallet/payouts', authMiddleware, (req: Request, res: Response) => {
+    const user = (req as any).user as User;
+    const requiredLevel = requiredContractLevelFor(user);
+    if (!hasAcceptedCurrentContract(user, requiredLevel)) {
+      return res.status(403).json({
+        code: 'CONTRACT_NOT_ACCEPTED',
+        message: 'پیش از درخواست تسویه باید قرارداد جاری نقش خود را از بخش «پنل نمایندگی» پذیرفته باشید.',
+      });
+    }
+    const result = createPayoutRequest(user.id, {
+      amount: Number(req.body?.amount),
+      iban: String(req.body?.iban || ''),
+      card_number: req.body?.card_number ? String(req.body.card_number) : null,
+      account_holder_name: String(req.body?.account_holder_name || ''),
+    });
+    if (!result.ok) {
+      return res.status(400).json({ code: result.code, message: result.error });
+    }
+    return res.status(201).json({
+      message: 'درخواست تسویه حساب ثبت شد و در انتظار تایید مدیریت است.',
+      payout: result.payout,
+      wallet: getWalletSummary(user.id),
+    });
+  });
+
+  router.get('/wallet/payouts', authMiddleware, (req: Request, res: Response) => {
+    const user = (req as any).user as User;
+    const payouts = listMyPayouts(user.id);
+    return res.json({ count: payouts.length, payouts });
+  });
+
+  // ============================================================================
   // 4. MANAGER HIERARCHY (/api/affiliate/manager/team)
   // ============================================================================
   router.get('/affiliate/manager/team', authMiddleware, (req: Request, res: Response) => {
@@ -559,6 +621,89 @@ export function createAffiliateRouter(
       message: `ایمپورت انجام شد: ${summary.imported_count} رکورد موفق، ${summary.failed_count} خطا.`,
       ...summary,
     });
+  });
+
+  // ============================================================================
+  // 5b. ADMIN WALLET, PAYOUTS & COMMISSION SETTINGS
+  // ============================================================================
+  router.get('/admin/commission-settings', authMiddleware, adminMiddleware, (_req: Request, res: Response) => {
+    return res.json({ commission: getCommissionSettings() });
+  });
+
+  router.put('/admin/commission-settings', authMiddleware, adminMiddleware, (req: Request, res: Response) => {
+    const body = req.body || {};
+    const percent = (v: unknown) =>
+      typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100 ? Math.round(v * 100) / 100 : null;
+    const agentRate = percent(body.agent_commission_rate);
+    const managerRate = percent(body.manager_commission_rate);
+    const minWithdrawal = Number(body.min_withdrawal_amount);
+
+    if (agentRate === null || managerRate === null) {
+      return res.status(400).json({ code: 'INVALID_RATE', message: 'درصد پورسانت باید عددی بین ۰ تا ۱۰۰ باشد.' });
+    }
+    if (body.min_withdrawal_amount !== undefined && (!Number.isFinite(minWithdrawal) || minWithdrawal < 0)) {
+      return res.status(400).json({ code: 'INVALID_MIN_WITHDRAWAL', message: 'حداقل مبلغ برداشت نامعتبر است.' });
+    }
+
+    db.affiliateCommissionSettings.agent_commission_rate = agentRate;
+    db.affiliateCommissionSettings.manager_commission_rate = managerRate;
+    if (body.min_withdrawal_amount !== undefined) {
+      db.affiliateCommissionSettings.min_withdrawal_amount = Math.floor(minWithdrawal);
+    }
+    db.saveToFile();
+    return res.json({ message: 'تنظیمات پورسانت ذخیره شد.', commission: getCommissionSettings() });
+  });
+
+  router.get('/admin/payouts', authMiddleware, adminMiddleware, (req: Request, res: Response) => {
+    const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+    const valid = status === 'pending' || status === 'paid' || status === 'rejected' ? status : undefined;
+    const payouts = listAdminPayouts(valid);
+    return res.json({ count: payouts.length, payouts });
+  });
+
+  router.patch('/admin/payouts/:id/review', authMiddleware, adminMiddleware, (req: Request, res: Response) => {
+    const admin = (req as any).user as User;
+    const payoutId = Number(req.params.id);
+    if (!Number.isInteger(payoutId) || payoutId < 1) {
+      return res.status(400).json({ code: 'INVALID_PAYOUT_ID', message: 'شناسه درخواست تسویه نامعتبر است.' });
+    }
+    const decision = req.body?.status ?? req.body?.decision;
+    if (decision !== 'paid' && decision !== 'rejected') {
+      return res.status(400).json({ code: 'INVALID_DECISION', message: 'وضعیت باید paid یا rejected باشد.' });
+    }
+    const result = reviewPayoutRequest(payoutId, admin.id, decision, {
+      tracking_code: req.body?.tracking_code,
+      admin_note: req.body?.admin_note,
+    });
+    if (!result.ok) {
+      const httpStatus = result.code === 'PAYOUT_NOT_FOUND' ? 404 : result.code === 'PAYOUT_ALREADY_REVIEWED' ? 409 : 400;
+      return res.status(httpStatus).json({ code: result.code, message: result.error });
+    }
+    return res.json({ message: decision === 'paid' ? 'تسویه حساب تایید و پرداخت ثبت شد.' : 'درخواست تسویه رد شد.', payout: result.payout });
+  });
+
+  // آزادسازی فوری موجودی در انتظار (تست ادمین / مدیر پروژه)
+  router.post('/admin/wallets/:userId/release-pending', authMiddleware, adminMiddleware, (req: Request, res: Response) => {
+    const admin = (req as any).user as User;
+    const userId = Number(req.params.userId);
+    if (!Number.isInteger(userId) || userId < 1) {
+      return res.status(400).json({ code: 'INVALID_USER_ID', message: 'شناسه کاربر نامعتبر است.' });
+    }
+    const wallet = releasePendingCommissionsForWallet(userId, admin.id);
+    return res.json({ message: 'موجودی در انتظار آزاد شد.', wallet });
+  });
+
+  router.post('/admin/wallets/sale/:saleId/release-pending', authMiddleware, adminMiddleware, (req: Request, res: Response) => {
+    const admin = (req as any).user as User;
+    const saleId = Number(req.params.saleId);
+    if (!Number.isInteger(saleId) || saleId < 1) {
+      return res.status(400).json({ code: 'INVALID_SALE_ID', message: 'شناسه فروش نامعتبر است.' });
+    }
+    const result = releasePendingForSale(saleId, admin.id);
+    if (!('available_balance' in result)) {
+      return res.status(404).json({ code: 'PENDING_NOT_FOUND', message: result.error });
+    }
+    return res.json({ message: 'پورسانت این فروش آزاد شد.', wallet: result });
   });
 
   // ============================================================================
