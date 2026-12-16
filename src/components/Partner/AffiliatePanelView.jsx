@@ -242,7 +242,7 @@ export function AffiliatePanelView() {
           openRequest={openAgentReq}
           rejectedRequest={rejectedAgentReq}
           purchaseCount={progress.confirmed_purchases_count || 0}
-          requiredPurchases={progress.required_for_agent || 3}
+          requiredPurchases={progress.required_for_agent ?? 0}
           eligible={progress.eligible_for_agent_request}
           onSubmitted={load}
         />

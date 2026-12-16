@@ -3,7 +3,10 @@ import { getEffectiveAffiliateRole, normalizeIranMobile, normalizeNationalCode, 
 import { countDistinctVerifiedCustomers, getDistinctVerifiedSalesForAgent } from './salesService';
 import { getReferredUsers, countReferredPaidOrders } from '../referralService';
 
-export const MIN_CONFIRMED_PURCHASES_FOR_AGENT = 3;
+const rawMinConfirmedPurchases = Number(process.env.AGENT_REQUEST_MIN_CONFIRMED_PURCHASES ?? 0);
+export const MIN_CONFIRMED_PURCHASES_FOR_AGENT = Number.isFinite(rawMinConfirmedPurchases) && rawMinConfirmedPurchases > 0
+  ? rawMinConfirmedPurchases
+  : 0;
 
 export function mapTypeToApi(type: AffiliateApplicationType): 'BECOME_AGENT' | 'UPGRADE_TO_MANAGER' {
   return type === 'agent_request' ? 'BECOME_AGENT' : 'UPGRADE_TO_MANAGER';
@@ -74,7 +77,7 @@ export function submitAgentRequest(
   }
 
   const confirmedPurchases = countReferredPaidOrders(user.id);
-  if (confirmedPurchases < MIN_CONFIRMED_PURCHASES_FOR_AGENT) {
+  if (MIN_CONFIRMED_PURCHASES_FOR_AGENT > 0 && confirmedPurchases < MIN_CONFIRMED_PURCHASES_FOR_AGENT) {
     return {
       ok: false,
       status: 403,
