@@ -60,6 +60,7 @@ import {
 } from './walletService';
 import { AffiliateContractLevel } from '../db';
 import { getClientIp, getUserAgent } from '../auditLogger';
+import { resolveReferralCode } from '../referralService';
 
 type MiddlewareFn = (req: Request, res: Response, next: NextFunction) => any;
 
@@ -779,11 +780,14 @@ export function createAffiliateRouter(
     }
     const { referral_code, customer_name, customer_phone, product_name, invoice_amount, invoice_number, external_odoo_id } =
       req.body || {};
-    const agent = db.users.find(
-      u => !u.deleted_at && u.referral_code && u.referral_code.toUpperCase() === String(referral_code || '').trim().toUpperCase()
-    );
+    const resolvedCode = resolveReferralCode(referral_code);
+    const agent = resolvedCode.ok ? resolvedCode.user : undefined;
     if (!agent) {
       return res.status(404).json({ code: 'AGENT_NOT_FOUND', message: 'نماینده با این کد معرف یافت نشد.' });
+    }
+    const agentRole = getEffectiveAffiliateRole(agent);
+    if (agentRole !== 'agent' && agentRole !== 'manager' && agent.role !== 'admin') {
+      return res.status(400).json({ code: 'AGENT_ROLE_REQUIRED', message: 'کد واردشده متعلق به یک نماینده یا مدیر فروش نیست.' });
     }
     const result = createReferralSale({
       agent_id: agent.id,
