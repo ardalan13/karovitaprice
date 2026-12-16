@@ -1,5 +1,6 @@
 import { db, AffiliateSaleRecord, AffiliateSaleSource } from '../db';
 import { normalizeIranMobile } from './authService';
+import { settleCommissionsForSale } from './walletService';
 
 export interface CreateReferralSaleInput {
   agent_id: number;
@@ -128,6 +129,10 @@ export function createReferralSale(
 
   db.affiliateSales.push(sale);
   db.saveToFile();
+  // خرید تاییدشده‌ای که مستقیماً ثبت می‌شود (ادمین/CSV/Odoo) هم باید پورسانت بگیرد
+  if (isVerified) {
+    settleCommissionsForSale(sale);
+  }
   return { ok: true, sale };
 }
 

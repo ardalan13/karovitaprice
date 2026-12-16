@@ -87,6 +87,7 @@ export function ManagerTeamView() {
                 <th style={th}>نماینده</th>
                 <th style={th}>موبایل</th>
                 <th style={th}>مشتری تاییدشده</th>
+                <th style={th}>پورسانت مدیریت شما</th>
                 <th style={th}>وضعیت</th>
               </tr>
             </thead>
@@ -98,6 +99,7 @@ export function ManagerTeamView() {
                   </td>
                   <td style={{ ...td, direction: 'ltr', textAlign: 'right' }}>{m.mobile || m.phone || '—'}</td>
                   <td style={td}>{faNum(m.verified_customers_count || 0)}</td>
+                  <td style={{ ...td, color: '#166534', fontWeight: 600 }}>{`${faNum(m.manager_commission_earned || 0)} تومان`}</td>
                   <td style={td}>{m.affiliate_role || m.effective_role || '—'}</td>
                 </tr>
               ))}

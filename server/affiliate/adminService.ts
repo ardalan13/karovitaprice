@@ -2,6 +2,7 @@ import { db, AffiliateApplication, AffiliateApplicationType, AffiliateApplicatio
 import { getEffectiveAffiliateRole, normalizeIranMobile, sanitizeUserForAffiliate } from './authService';
 import { ensureAgentReferralCode } from './hierarchyService';
 import { createReferralSale, countDistinctVerifiedCustomers, parseCsvSalesText } from './salesService';
+import { settleCommissionsForSale, reverseCommissionsForSale } from './walletService';
 import { mapTypeToApi } from './applicationService';
 import { pushAgentToOdoo, getOdooAdapterStatus } from './odooAdapter';
 import { notifyPartnerRequestApproved, notifyPartnerRequestRejected } from '../notificationService';
@@ -35,6 +36,7 @@ export function getAffiliateAdminStats() {
     pending_sales_verification: pendingSales,
     verified_sales_count: verifiedSales.length,
     total_verified_amount: totalVerifiedAmount,
+    pending_payouts_count: db.payoutRequests.filter(p => p.status === 'pending').length,
     odoo_status: getOdooAdapterStatus(),
   };
 }
@@ -276,6 +278,13 @@ export function verifyReferralSale(
   sale.rejection_reason = decision === 'rejected' && reason ? String(reason).trim() : null;
   sale.updated_at = now;
   db.saveToFile();
+
+  // واریز/برگشت خودکار پورسانت — idempotent و بدون break کردن تایید فروش
+  if (decision === 'verified') {
+    settleCommissionsForSale(sale);
+  } else if (decision === 'rejected') {
+    reverseCommissionsForSale(sale);
+  }
 
   return {
     ok: true as const,

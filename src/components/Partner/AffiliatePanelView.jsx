@@ -20,6 +20,7 @@ import { AgentRequestForm } from './AgentRequestForm';
 import { ManagerUpgradeCard } from './ManagerUpgradeCard';
 import { ManagerTeamView } from './ManagerTeamView';
 import { ContractGateModal } from './ContractGateModal';
+import { WalletTab } from './WalletTab';
 
 const formatDate = (d) => {
   if (!d) return '—';
@@ -75,6 +76,7 @@ export function AffiliatePanelView() {
   const [msg, setMsg] = useState({ type: '', text: '' });
   const [contract, setContract] = useState({ required_level: null, accepted: true, checked: false });
   const [contractModalOpen, setContractModalOpen] = useState(false);
+  const [subView, setSubView] = useState('panel');
 
   // new sale form
   const [saleForm, setSaleForm] = useState(emptyForm);
@@ -274,6 +276,14 @@ export function AffiliatePanelView() {
       {/* حالت agent / manager / admin */}
       {isAgent && (
         <>
+          <div style={{ display: 'flex', gap: 6, marginBottom: 16, flexWrap: 'wrap' }}>
+            <button onClick={() => setSubView('panel')} style={{ ...subTabBtn, background: subView === 'panel' ? '#0284c7' : '#ffffff', color: subView === 'panel' ? '#ffffff' : '#334155', borderColor: subView === 'panel' ? '#0284c7' : '#e2e8f0' }}>پنل نمایندگی</button>
+            <button onClick={() => setSubView('wallet')} style={{ ...subTabBtn, background: subView === 'wallet' ? '#0284c7' : '#ffffff', color: subView === 'wallet' ? '#ffffff' : '#334155', borderColor: subView === 'wallet' ? '#0284c7' : '#e2e8f0' }}>کیف پول و تسویه</button>
+          </div>
+          {subView === 'wallet' ? (
+            <WalletTab />
+          ) : (
+          <>
           {/* کارت پیشرفت ارتقا (فقط برای agent) */}
           {role === 'agent' && (
             <ManagerUpgradeCard progress={progress} openRequest={openManagerReq} onSubmitted={load} />
@@ -417,6 +427,8 @@ export function AffiliatePanelView() {
               </div>
             )}
           </div>
+          </>
+          )}
         </>
       )}
     </div>
@@ -435,6 +447,15 @@ function FormRow({ label, required, children }) {
     </div>
   );
 }
+
+const subTabBtn = {
+  border: '1px solid #e2e8f0',
+  borderRadius: 999,
+  padding: '7px 16px',
+  fontSize: 13,
+  fontWeight: 700,
+  cursor: 'pointer',
+};
 
 const card = {
   background: '#ffffff',

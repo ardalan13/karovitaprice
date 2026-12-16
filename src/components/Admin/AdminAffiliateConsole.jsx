@@ -16,9 +16,13 @@ import {
   BarChart3,
   IdCard,
   Eye,
+  Wallet,
+  Settings,
+  GitBranch,
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { AgentFullProfileModal } from './AgentFullProfileModal';
+import { AdminPayoutsTab, CommissionSettingsTab, AssignManagerTab } from './AdminWalletTabs';
 
 const formatDate = (d) => {
   if (!d) return '—';
@@ -348,6 +352,9 @@ export function AdminAffiliateConsole() {
     { key: 'directory', label: 'دایرکتوری نمایندگان', icon: Users },
     { key: 'tools', label: 'ثبت دستی و CSV', icon: FileUp },
     { key: 'odoo', label: 'پل Odoo API', icon: Plug },
+    { key: 'payouts', label: `تسویه حساب‌ها (${faNum((stats && stats.pending_payouts_count) || 0)})`, icon: Wallet },
+    { key: 'commission', label: 'تنظیمات پورسانت', icon: Settings },
+    { key: 'assign', label: 'مدیر فروش نمایندگان', icon: GitBranch },
   ];
 
   return (
@@ -718,6 +725,21 @@ export function AdminAffiliateConsole() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* تب ۶: تسویه حساب‌ها */}
+      {tab === 'payouts' && (
+        <AdminPayoutsTab onFlash={(type, text) => setMsg({ type, text })} />
+      )}
+
+      {/* تب ۷: تنظیمات پورسانت */}
+      {tab === 'commission' && (
+        <CommissionSettingsTab onFlash={(type, text) => setMsg({ type, text })} />
+      )}
+
+      {/* تب ۸: تخصیص مدیر فروش */}
+      {tab === 'assign' && (
+        <AssignManagerTab onFlash={(type, text) => setMsg({ type, text })} />
       )}
 
       {fullProfileFor?.id && (

@@ -80,11 +80,15 @@ export function getManagerTeam(managerId: number) {
     const verifiedSales = sales.filter(s => s.status === 'verified');
     const verifiedPhones = new Set(verifiedSales.map(s => s.customer_mobile));
     const totalAmount = verifiedSales.reduce((sum, s) => sum + (Number(s.invoice_amount) || 0), 0);
+    const managerCommission = db.walletTransactions
+      .filter(t => t.type === 'MANAGER_COMMISSION' && t.user_id === managerId && t.source_agent_id === agent.id)
+      .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
     return {
       ...sanitizeUserForAffiliate(agent),
       total_referrals: sales.length,
       verified_customers_count: verifiedPhones.size,
       verified_sales_amount: totalAmount,
+      manager_commission_earned: managerCommission,
     };
   });
 }

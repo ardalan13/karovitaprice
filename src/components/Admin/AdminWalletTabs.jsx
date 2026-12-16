@@ -1,0 +1,333 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { RefreshCw, CheckCircle2, XCircle, Wallet, Settings, Users } from 'lucide-react';
+import { api } from '../../services/api';
+
+const faNum = (n) => Number(n || 0).toLocaleString('fa-IR');
+const faMoney = (n) => `${faNum(n)} تومان`;
+
+const card = {
+  background: '#ffffff',
+  border: '1px solid #e2e8f0',
+  borderRadius: 14,
+  padding: '18px 20px',
+  boxShadow: '0 1px 2px rgba(15,23,42,0.04)',
+};
+const tableStyle = { width: '100%', borderCollapse: 'collapse', fontSize: 13 };
+const th = { textAlign: 'right', padding: '8px 10px', background: '#f8fafc', color: '#475569', fontWeight: 700, borderBottom: '1px solid #e2e8f0', whiteSpace: 'nowrap' };
+const td = { padding: '8px 10px', borderBottom: '1px solid #f1f5f9', color: '#334155' };
+const inputStyle = { width: '100%', border: '1px solid #e2e8f0', borderRadius: 10, padding: '9px 12px', fontSize: 13.5, fontFamily: 'inherit', boxSizing: 'border-box' };
+const btnPrimary = { background: '#0284c7', color: '#fff', border: 'none', borderRadius: 10, padding: '8px 16px', fontSize: 13, fontWeight: 700, cursor: 'pointer' };
+const btnSuccess = { ...btnPrimary, background: '#16a34a' };
+const btnDanger = { ...btnPrimary, background: '#dc2626' };
+const btnGhost = { background: 'transparent', color: '#334155', border: '1px solid #e2e8f0', borderRadius: 10, padding: '7px 14px', fontSize: 13, cursor: 'pointer' };
+const badgeStyle = { display: 'inline-flex', alignItems: 'center', padding: '4px 10px', borderRadius: 999, fontSize: 12, fontWeight: 700, whiteSpace: 'nowrap' };
+
+const STATUS = {
+  pending: { label: 'در انتظار بررسی', bg: '#fef9c3', color: '#854d0e' },
+  paid: { label: 'پرداخت شد', bg: '#dcfce7', color: '#166534' },
+  rejected: { label: 'رد شد', bg: '#fee2e2', color: '#991b1b' },
+};
+
+const nowJalali = () => {
+  const d = new Date();
+  return d.toLocaleDateString('fa-IR');
+};
+
+export function AdminPayoutsTab({ onFlash }) {
+  const [rows, setRows] = useState([]);
+  const [filter, setFilter] = useState('pending');
+  const [loading, setLoading] = useState(false);
+  const [busyId, setBusyId] = useState(null);
+  const [reviewModal, setReviewModal] = useState(null);
+  const [form, setForm] = useState({ tracking_code: '', admin_note: '' });
+
+  const load = useCallback(async (status) => {
+    setLoading(true);
+    try {
+      const q = status && status !== 'all' ? `?status=${status}` : '';
+      const res = await api(`/admin/payouts${q}`);
+      setRows(res.payouts || []);
+    } catch (e) {
+      onFlash?.('error', e.message || 'خطا در دریافت درخواست‌های تسویه');
+    } finally {
+      setLoading(false);
+    }
+  }, [onFlash]);
+
+  useEffect(() => { load(filter); }, [filter, load]);
+
+  const openReview = (row) => {
+    setReviewModal(row);
+    setForm({ tracking_code: '', admin_note: '' });
+  };
+
+  const submitReview = async (status) => {
+    if (!reviewModal) return;
+    if (status === 'paid' && !form.tracking_code.trim()) {
+      return onFlash?.('error', 'برای ثبت پرداخت، کد رهگیری بانکی الزامی است.');
+    }
+    if (status === 'rejected' && !form.admin_note.trim()) {
+      return onFlash?.('error', 'برای رد درخواست، دلیل رد را وارد کنید.');
+    }
+    setBusyId(reviewModal.id);
+    try {
+      const res = await api(`/admin/payouts/${reviewModal.id}/review`, {
+        method: 'PATCH',
+        body: { status, tracking_code: form.tracking_code.trim(), admin_note: form.admin_note.trim() },
+      });
+      onFlash?.('success', res.message || 'ثبت شد.');
+      setReviewModal(null);
+      load(filter);
+    } catch (e) {
+      onFlash?.('error', e.message || 'ثبت بررسی انجام نشد');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <div style={card}>
+      <div style={{ display: 'flex', gap: 6, marginBottom: 12, flexWrap: 'wrap', alignItems: 'center' }}>
+        {['pending', 'paid', 'rejected', 'all'].map((s) => (
+          <button key={s} onClick={() => setFilter(s)}
+            style={{ border: '1px solid', borderRadius: 999, padding: '6px 14px', fontSize: 12.5, fontWeight: 700, cursor: 'pointer', background: filter === s ? '#0f172a' : '#fff', color: filter === s ? '#fff' : '#334155', borderColor: filter === s ? '#0f172a' : '#e2e8f0' }}>
+            {s === 'all' ? 'همه' : STATUS[s].label}
+          </button>
+        ))}
+        <button style={btnGhost} onClick={() => load(filter)}><RefreshCw size={13} /> بروزرسانی</button>
+      </div>
+
+      {loading ? (
+        <p style={{ color: '#64748b' }}>در حال دریافت…</p>
+      ) : rows.length === 0 ? (
+        <p style={{ color: '#64748b' }}>درخواستی با این وضعیت وجود ندارد.</p>
+      ) : (
+        <div style={{ overflowX: 'auto' }}>
+          <table style={tableStyle}>
+            <thead>
+              <tr>
+                <th style={th}>#</th>
+                <th style={th}>متقاضی</th>
+                <th style={th}>مبلغ</th>
+                <th style={th}>شبا / کارت</th>
+                <th style={th}>صاحب حساب</th>
+                <th style={th}>تاریخ</th>
+                <th style={th}>وضعیت</th>
+                <th style={th}>کد رهگیری</th>
+                <th style={th}>اقدام</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => {
+                const st = STATUS[r.status] || STATUS.pending;
+                return (
+                  <tr key={r.id}>
+                    <td style={td}>{faNum(r.id)}</td>
+                    <td style={td}>{r.user?.full_name || r.user_name || '—'}<div style={{ fontSize: 11.5, color: '#64748b' }} dir="ltr">{r.user?.mobile || r.user_mobile || ''}</div></td>
+                    <td style={{ ...td, fontWeight: 700 }}>{faMoney(r.amount)}</td>
+                    <td style={{ ...td, direction: 'ltr', textAlign: 'right', fontSize: 12 }}>
+                      {r.iban || '—'}{r.card_number ? <div style={{ color: '#64748b' }}>{r.card_number}</div> : null}
+                    </td>
+                    <td style={td}>{r.account_holder_name || '—'}</td>
+                    <td style={td}>{r.created_at ? new Date(r.created_at).toLocaleDateString('fa-IR') : '—'}</td>
+                    <td style={td}><span style={{ ...badgeStyle, background: st.bg, color: st.color }}>{st.label}</span></td>
+                    <td style={{ ...td, direction: 'ltr', textAlign: 'right' }}>{r.tracking_code || '—'}</td>
+                    <td style={td}>
+                      {r.status === 'pending' ? (
+                        <button style={btnPrimary} onClick={() => openReview(r)}>بررسی</button>
+                      ) : (
+                        <span style={{ fontSize: 12, color: '#64748b' }}>{r.admin_note || '—'}</span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {reviewModal && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100 }} onClick={() => setReviewModal(null)}>
+          <div onClick={(e) => e.stopPropagation()} style={{ background: '#fff', borderRadius: 14, padding: 20, maxWidth: 480, width: '90%' }}>
+            <h3 style={{ margin: '0 0 10px', fontSize: 16 }}>بررسی درخواست تسویه #{faNum(reviewModal.id)}</h3>
+            <div style={{ fontSize: 13, color: '#475569', marginBottom: 12, lineHeight: 2 }}>
+              متقاضی: <b>{reviewModal.user?.full_name || reviewModal.user_name || '—'}</b><br />
+              مبلغ: <b>{faMoney(reviewModal.amount)}</b><br />
+              شبا: <span dir="ltr">{reviewModal.iban}</span><br />
+              صاحب حساب: {reviewModal.account_holder_name}
+            </div>
+            <div style={{ marginBottom: 10 }}>
+              <label style={{ fontSize: 12, color: '#475569' }}>کد رهگیری بانکی (برای پرداخت الزامی)</label>
+              <input style={inputStyle} value={form.tracking_code} onChange={(e) => setForm({ ...form, tracking_code: e.target.value })} dir="ltr" placeholder="واریز بانکی را انجام دهید، سپس کد رهگیری" />
+            </div>
+            <div style={{ marginBottom: 14 }}>
+              <label style={{ fontSize: 12, color: '#475569' }}>یادداشت ادمین / دلیل رد</label>
+              <textarea style={{ ...inputStyle, minHeight: 60 }} value={form.admin_note} onChange={(e) => setForm({ ...form, admin_note: e.target.value })} />
+            </div>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+              <button style={btnGhost} onClick={() => setReviewModal(null)}>انصراف</button>
+              <button style={btnDanger} disabled={busyId === reviewModal.id} onClick={() => submitReview('rejected')}><XCircle size={14} /> رد درخواست</button>
+              <button style={btnSuccess} disabled={busyId === reviewModal.id} onClick={() => submitReview('paid')}><CheckCircle2 size={14} /> ثبت پرداخت</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function CommissionSettingsTab({ onFlash }) {
+  const [settings, setSettings] = useState(null);
+  const [form, setForm] = useState({ agent_commission_rate: '', manager_commission_rate: '', min_withdrawal_amount: '' });
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await api('/admin/commission-settings');
+      const c = res.commission || {};
+      setSettings(c);
+      setForm({
+        agent_commission_rate: c.agent_commission_rate ?? '',
+        manager_commission_rate: c.manager_commission_rate ?? '',
+        min_withdrawal_amount: c.min_withdrawal_amount ?? '',
+      });
+    } catch (e) {
+      onFlash?.('error', e.message || 'خطا در دریافت تنظیمات');
+    } finally {
+      setLoading(false);
+    }
+  }, [onFlash]);
+
+  useEffect(() => { load(); }, [load]);
+
+  const save = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      const res = await api('/admin/commission-settings', {
+        method: 'PUT',
+        body: {
+          agent_commission_rate: Number(form.agent_commission_rate),
+          manager_commission_rate: Number(form.manager_commission_rate),
+          min_withdrawal_amount: Number(form.min_withdrawal_amount),
+        },
+      });
+      onFlash?.('success', res.message || 'ذخیره شد.');
+      setSettings(res.commission);
+    } catch (e2) {
+      onFlash?.('error', e2.message || 'ذخیره تنظیمات انجام نشد');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div style={card}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
+        <Settings size={20} color="#0284c7" />
+        <h3 style={{ margin: 0, fontSize: 15 }}>تنظیمات نرخ پورسانت و برداشت</h3>
+      </div>
+      {loading ? <p style={{ color: '#64748b' }}>در حال دریافت…</p> : (
+        <form onSubmit={save} style={{ display: 'grid', gap: 12, maxWidth: 420 }}>
+          <div>
+            <label style={{ fontSize: 12.5, color: '#475569', display: 'block', marginBottom: 4 }}>درصد پورسانت نماینده ساده (٪)</label>
+            <input type="number" step="0.01" min="0" max="100" style={inputStyle} value={form.agent_commission_rate} onChange={(e) => setForm({ ...form, agent_commission_rate: e.target.value })} required />
+          </div>
+          <div>
+            <label style={{ fontSize: 12.5, color: '#475569', display: 'block', marginBottom: 4 }}>درصد پورسانت مدیر فروش از فروش زیرمجموعه (٪)</label>
+            <input type="number" step="0.01" min="0" max="100" style={inputStyle} value={form.manager_commission_rate} onChange={(e) => setForm({ ...form, manager_commission_rate: e.target.value })} required />
+          </div>
+          <div>
+            <label style={{ fontSize: 12.5, color: '#475569', display: 'block', marginBottom: 4 }}>حداقل مبلغ درخواست تسویه (تومان)</label>
+            <input type="number" min="0" style={inputStyle} value={form.min_withdrawal_amount} onChange={(e) => setForm({ ...form, min_withdrawal_amount: e.target.value })} required />
+          </div>
+          <button type="submit" style={btnPrimary} disabled={saving}>{saving ? 'در حال ذخیره…' : 'ذخیره تنظیمات'}</button>
+          {settings?.updated_at ? <div style={{ fontSize: 12, color: '#64748b' }}>آخرین بروزرسانی: {new Date(settings.updated_at).toLocaleString('fa-IR')}</div> : null}
+        </form>
+      )}
+    </div>
+  );
+}
+
+export function AssignManagerTab({ onFlash }) {
+  const [rows, setRows] = useState([]);
+  const [managers, setManagers] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [savingId, setSavingId] = useState(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [agentsRes, managersRes] = await Promise.all([
+        api('/admin/affiliates/directory?role=agent'),
+        api('/admin/affiliates/directory?role=manager'),
+      ]);
+      setRows(Array.isArray(agentsRes.rows) ? agentsRes.rows : []);
+      setManagers(Array.isArray(managersRes.rows) ? managersRes.rows : []);
+    } catch (e) {
+      onFlash?.('error', e.message || 'خطا در دریافت فهرست نمایندگان');
+    } finally {
+      setLoading(false);
+    }
+  }, [onFlash]);
+
+  useEffect(() => { load(); }, [load]);
+
+  const assign = async (agentId, managerId) => {
+    setSavingId(agentId);
+    try {
+      const res = await api('/affiliate/manager/assign', {
+        method: 'POST',
+        body: { agent_id: agentId, manager_id: managerId ? Number(managerId) : null },
+      });
+      onFlash?.('success', res.message || 'اتصال مدیر فروش انجام شد.');
+      load();
+    } catch (e) {
+      onFlash?.('error', e.message || 'اتصال انجام نشد');
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  return (
+    <div style={card}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
+        <Users size={20} color="#0284c7" />
+        <h3 style={{ margin: 0, fontSize: 15 }}>تخصیص مدیر فروش بالاسری به نمایندگان</h3>
+      </div>
+      {loading ? <p style={{ color: '#64748b' }}>در حال دریافت…</p> : rows.length === 0 ? <p style={{ color: '#64748b' }}>نماینده‌ای یافت نشد.</p> : (
+        <div style={{ overflowX: 'auto' }}>
+          <table style={tableStyle}>
+            <thead><tr><th style={th}>نماینده</th><th style={th}>موبایل</th><th style={th}>نقش</th><th style={th}>مدیر فروش بالاسری</th></tr></thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.id}>
+                  <td style={td}>{r.full_name || `کاربر #${r.id}`}</td>
+                  <td style={{ ...td, direction: 'ltr', textAlign: 'right' }}>{r.mobile || '—'}</td>
+                  <td style={td}>{r.affiliate_role || r.effective_role || '—'}</td>
+                  <td style={td}>
+                    <select
+                      style={{ ...inputStyle, maxWidth: 260 }}
+                      value={r.parent_manager_id || ''}
+                      disabled={savingId === r.id}
+                      onChange={(e) => assign(r.id, e.target.value)}
+                    >
+                      <option value="">بدون مدیر</option>
+                      {managers.filter((m) => m.id !== r.id).map((m) => (
+                        <option key={m.id} value={m.id}>{m.full_name || `مدیر #${m.id}`}</option>
+                      ))}
+                    </select>
+                    {savingId === r.id ? <span style={{ fontSize: 12, color: '#64748b', marginRight: 8 }}>در حال ذخیره…</span> : null}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}

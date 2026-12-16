@@ -45,6 +45,11 @@ if (!regularUser) {
 }
 
 // 3. Submit agent request for regular user (simulate user submitting form)
+// ایدی‌پوتنت: اگر نماینده قبلاً تایید شده، از این مرحله عبور کن
+const alreadyAffiliate = regularUser.affiliate_role === 'agent' || regularUser.affiliate_role === 'manager';
+if (alreadyAffiliate) {
+  console.log('[Seed] Regular user already affiliate, skipping request/approval. code:', regularUser.referral_code);
+}
 const { submitAgentRequest } = await import('../server/affiliate/applicationService');
 const testCardDir = path.join(process.cwd(), 'data', 'national_id_cards');
 fs.mkdirSync(testCardDir, { recursive: true });
@@ -54,7 +59,7 @@ fs.writeFileSync(testCardPath, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQA
 regularUser.national_code = '0499370899';
 regularUser.national_id_card_path = `data/national_id_cards/${testCardName}`;
 regularUser.national_id_card_mime = 'image/png';
-const agentReq = submitAgentRequest({
+const agentReq = alreadyAffiliate ? null : submitAgentRequest({
   user_id: regularUser.id,
   full_name: 'تست نماینده',
   national_code: '0499370899',
@@ -63,20 +68,22 @@ const agentReq = submitAgentRequest({
   activity_field: 'فروش نرم‌افزار و CRM',
   description: 'سابقه ۳ ساله فروش نرم‌افزاری، شبکه مشتریان در شمال',
 });
-if (!agentReq.ok) {
+if (agentReq && !agentReq.ok) {
   console.log('[Seed] Agent request failed:', agentReq.error);
   process.exit(1);
-} else {
+} else if (agentReq) {
   console.log('[Seed] Agent request submitted, app id:', agentReq.application.id);
 }
 
 // 4. Admin approves agent request
 const { reviewAffiliateRequest } = await import('../server/affiliate/adminService');
-const approveAgent = await reviewAffiliateRequest(agentReq.application.id, 1, 'approved', 'مصوب مدیریت');
-if (!approveAgent.ok) {
-  console.log('[Seed] Approve agent failed:', approveAgent.error);
-} else {
-  console.log('[Seed] Agent approved, referral code:', approveAgent.user.referral_code);
+if (agentReq) {
+  const approveAgent = await reviewAffiliateRequest(agentReq.application.id, 1, 'approved', 'مصوب مدیریت');
+  if (!approveAgent.ok) {
+    console.log('[Seed] Approve agent failed:', approveAgent.error);
+  } else {
+    console.log('[Seed] Agent approved, referral code:', approveAgent.user.referral_code);
+  }
 }
 
 // 5. Create 3 referral sales for the agent (2 verified, 1 pending)
@@ -145,6 +152,25 @@ if (!managerUser) {
   console.log('[Seed] Manager user exists:', managerUser.id);
 }
 
+// 7. اتصال نماینده به مدیر فروش (برای تست پورسانت مدیریت شبکه)
+const { assignParentManager } = await import('../server/affiliate/hierarchyService');
+const assignRes = assignParentManager(regularUser.id, managerUser.id);
+console.log('[Seed] Agent -> Manager assignment:', assignRes.ok ? 'OK' : assignRes.error);
+
+// 8. یک خرید در انتظار تایید برای تست واریز هم‌زمان پورسانت به کیف پول نماینده و مدیر
+const sale4 = createReferralSale({
+  agent_id: regularUser.id,
+  customer_name: 'مشتری چهارم - خرید آماده تایید',
+  customer_phone: '09121110004',
+  product_name: 'پکیج سازمانی کارویتا',
+  invoice_amount: 5000000,
+  invoice_ref: 'INV-1004',
+  created_by: regularUser.id,
+  source: 'manual',
+  auto_verify: false,
+});
+console.log('[Seed] Sale 4 (pending - برای تست تایید و پورسانت دوطرفه):', sale4.ok ? sale4.sale.id : sale4.error);
+
 // Summary
 const allUsers = db.users.filter(u => !u.deleted_at);
 console.log('\n=== SEED SUMMARY ===');
@@ -156,7 +182,17 @@ for (const u of allUsers) {
 const sales = db.affiliateSales;
 console.log('\nTotal sales:', sales.length);
 for (const s of sales) {
-  console.log(`  id:${s.id} | agent:${s.agent_id} | ${s.customer_name} | ${s.verification_status} | ${s.invoice_amount}`);
+  console.log(`  id:${s.id} | agent:${s.agent_id} | ${s.customer_name} | ${s.status} | ${s.invoice_amount}`);
+}
+// 9. Backfill پورسانت برای فروش‌های تاییدشده قدیمی این دو کاربر (ایدی‌پوتنت، بدون واریز تکراری)
+const { settleCommissionsForSale, getWalletSummary } = await import('../server/affiliate/walletService');
+for (const s of db.affiliateSales.filter(x => x.status === 'verified' && (x.agent_id === regularUser.id || x.agent_id === managerUser.id))) {
+  settleCommissionsForSale(s);
+}
+console.log('\nWallet summary:');
+for (const uid of [regularUser.id, managerUser.id]) {
+  const w = getWalletSummary(uid);
+  console.log(`  user:${uid} | available:${w.available_balance} | pending:${w.pending_balance} | locked:${w.locked_balance} | earned:${w.total_earned}`);
 }
 console.log('\n[Seed] Done. Test credentials:');
 console.log('  Admin:      09111273476 / secret123');
