@@ -262,6 +262,7 @@ export interface ZibalGatewayConfig {
   merchant: string;
   sandbox: boolean;
   sandbox_whitelist?: string[]; // شماره‌های مجاز برای خرید در محیط سندباکس
+  sandbox_restrict_whitelist?: boolean; // اگر true باشد فقط شماره‌های لیست سفید اجازه خرید سندباکس دارند
   callback_url: string;
   enabled: boolean;
   description_prefix: string;
@@ -776,6 +777,7 @@ class Database {
       merchant: process.env.ZIBAL_MERCHANT || '',
       sandbox: process.env.ZIBAL_SANDBOX === 'true' || process.env.ZIBAL_SANDBOX === '1',
       sandbox_whitelist: ['09352913139', '09128066062', '09339945047'],
+      sandbox_restrict_whitelist: false,
       callback_url: '/api/payments/zibal/callback',
       enabled: true,
       description_prefix: 'سامانه ابری کارویتا - سفارش #',

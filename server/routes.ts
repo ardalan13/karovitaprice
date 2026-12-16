@@ -5192,6 +5192,7 @@ router.put('/admin/gateways/settings', authMiddleware, adminMiddleware, (req: Re
       ...db.gatewaySettings.zibal,
       merchant: typeof zibal.merchant === 'string' ? zibal.merchant.trim() : (db.gatewaySettings.zibal?.merchant || ''),
       sandbox: Boolean(zibal.sandbox),
+      sandbox_restrict_whitelist: Boolean(zibal.sandbox_restrict_whitelist),
       sandbox_whitelist: Array.isArray(zibal.sandbox_whitelist)
         ? Array.from(new Set(
             zibal.sandbox_whitelist
