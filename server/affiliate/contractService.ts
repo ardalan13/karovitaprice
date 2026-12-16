@@ -275,6 +275,7 @@ export function getCommissionSettings() {
   return {
     agent_commission_rate: Number(s.agent_commission_rate ?? 20),
     manager_commission_rate: Number(s.manager_commission_rate ?? 5),
+    min_withdrawal_amount: Number(s.min_withdrawal_amount ?? 100000),
   };
 }
 
