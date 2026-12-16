@@ -336,6 +336,7 @@ export function importCsvSalesForAdmin(csvText: string, adminId: number, autoVer
         !u.deleted_at &&
         (u.mobile === normalizedPhone ||
           (u.referral_code && u.referral_code.toUpperCase() === cleanId.toUpperCase()) ||
+          (u.agent_referral_code && u.agent_referral_code.toUpperCase() === cleanId.toUpperCase()) ||
           String(u.id) === cleanId)
     );
     if (!agent) {

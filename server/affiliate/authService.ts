@@ -152,6 +152,7 @@ export function sanitizeUserForAffiliate(user: User) {
     affiliate_role: (user.affiliate_role || 'user') as AffiliateRole,
     effective_role: getEffectiveAffiliateRole(user),
     referral_code: user.referral_code || null,
+    agent_referral_code: user.agent_referral_code || null,
     parent_manager_id: user.parent_manager_id || null,
     affiliate_city: user.affiliate_city || null,
     affiliate_activity: user.affiliate_activity || null,

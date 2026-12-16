@@ -19,13 +19,20 @@ const CODE_LENGTH = 6;
 const CODE_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
 
 export function normalizeReferralCode(input?: string | null): string {
-  return String(input || '').toUpperCase().replace(/[^A-Z0-9]/g, '').trim().slice(0, 12);
+  return String(input || '')
+    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .trim()
+    .slice(0, 16);
 }
 
 function existingCodes(): Set<string> {
   const used = new Set<string>();
   for (const u of db.users) {
     if (u.referral_code) used.add(u.referral_code.toUpperCase());
+    if (u.agent_referral_code) used.add(u.agent_referral_code.toUpperCase());
   }
   return used;
 }
@@ -57,7 +64,66 @@ export function ensureReferralCode(userId: number): string {
 export function getUserByReferralCode(input?: string | null): User | undefined {
   const normalized = normalizeReferralCode(input);
   if (!normalized) return undefined;
-  return db.users.find(u => u.referral_code && u.referral_code.toUpperCase() === normalized);
+  return db.users.find(u => !u.deleted_at && u.referral_code && u.referral_code.toUpperCase() === normalized);
+}
+
+export function getUserByAgentReferralCode(input?: string | null): User | undefined {
+  const normalized = normalizeReferralCode(input);
+  if (!normalized) return undefined;
+  return db.users.find(u => !u.deleted_at && u.agent_referral_code && u.agent_referral_code.toUpperCase() === normalized);
+}
+
+export type ReferralCodeKind = 'affiliate' | 'agent';
+
+export type ResolvedReferralCode =
+  | { ok: true; kind: ReferralCodeKind; user: User }
+  | { ok: false; reason: 'invalid' | 'not_found' | 'ambiguous'; message: string };
+
+/**
+ * تشخیص نوع کد معرف واردشده (همکاری در فروش یا نمایندگی).
+ * دو فضای نام جدا هستند اما برای جلوگیری از ابهام، تکراری بودن کد بین چند کاربر
+ * صریحاً به‌عنوان «کد مبهم» رد می‌شود.
+ */
+export function resolveReferralCode(input?: string | null): ResolvedReferralCode {
+  const normalized = normalizeReferralCode(input);
+  if (!normalized) {
+    return { ok: false, reason: 'invalid', message: 'کد معرف نامعتبر است.' };
+  }
+
+  const affiliateMatches = db.users.filter(
+    u => !u.deleted_at && u.referral_code && u.referral_code.toUpperCase() === normalized
+  );
+  const agentMatches = db.users.filter(
+    u => !u.deleted_at && u.agent_referral_code && u.agent_referral_code.toUpperCase() === normalized
+  );
+
+  if (affiliateMatches.length > 1 || agentMatches.length > 1) {
+    return {
+      ok: false,
+      reason: 'ambiguous',
+      message: 'این کد معرف بین چند کاربر مشترک است؛ لطفاً با پشتیبانی تماس بگیرید.',
+    };
+  }
+
+  const affiliate = affiliateMatches[0];
+  const agent = agentMatches[0];
+
+  if (affiliate && agent) {
+    // در حالت نادرِ یکسان بودن کد یک کاربر در هر دو فضای نام، کد عددی را نمایندگی در نظر می‌گیریم.
+    if (affiliate.id === agent.id) {
+      return { ok: true, kind: 'agent', user: agent };
+    }
+    return {
+      ok: false,
+      reason: 'ambiguous',
+      message: 'این کد معرف هم به همکاری در فروش و هم به نمایندگی تعلق دارد؛ با پشتیبانی تماس بگیرید.',
+    };
+  }
+
+  if (agent) return { ok: true, kind: 'agent', user: agent };
+  if (affiliate) return { ok: true, kind: 'affiliate', user: affiliate };
+
+  return { ok: false, reason: 'not_found', message: 'کد معرف یافت نشد.' };
 }
 
 export function getReferredUsers(referrerId: number): User[] {
@@ -95,6 +161,11 @@ export function getReferralLink(code?: string | null): string | null {
   if (!normalized) return null;
   const base = (process.env.APP_URL || 'https://app.karovita.ir').replace(/\/+$/, '');
   return `${base}/?ref=${normalized}`;
+}
+
+/** لینک دعوت اختصاصی نمایندگی (با کد نمایندگی، نه کد همکاری در فروش) */
+export function getAgentReferralLink(code?: string | null): string | null {
+  return getReferralLink(code);
 }
 
 // ============================================================================
@@ -235,42 +306,54 @@ export function getColleagueDetails(referrerId: number) {
 export type RegisterReferralResult = {
   success: boolean;
   message: string;
-  data?: { user_id: number; referral_code: string | null };
+  data?: {
+    user_id: number;
+    referral_code: string | null;
+    agent_referral_code: string | null;
+    kind: ReferralCodeKind;
+  };
 };
 
 /** ثبت کد معرف برای کاربر جدید (فقط یک‌بار، بدون خودمعرفی و بدون چرخه) */
 export function registerReferral(referredUserId: number, referralCode: string): RegisterReferralResult {
-  const normalized = normalizeReferralCode(referralCode);
-  if (!normalized) {
-    return { success: false, message: 'کد معرف نامعتبر است.' };
+  const resolved = resolveReferralCode(referralCode);
+  if (!resolved.ok) {
+    return { success: false, message: resolved.message };
   }
 
   const referredUser = db.getUserById(referredUserId);
-  if (!referredUser) {
+  if (!referredUser || referredUser.deleted_at) {
     return { success: false, message: 'کاربر یافت نشد.' };
   }
 
-  const referrer = getUserByReferralCode(normalized);
-  if (!referrer) {
-    return { success: false, message: 'کد معرف یافت نشد.' };
-  }
-
+  const referrer = resolved.user;
   if (referrer.id === referredUserId) {
     return { success: false, message: 'امکان استفاده از کد معرف خودتان وجود ندارد.' };
   }
 
-  if (referredUser.referredBy) {
+  if (referredUser.referredBy || referredUser.agent_referred_by) {
     return { success: false, message: 'برای این کاربر قبلاً کد معرف ثبت شده است.' };
   }
 
-  referredUser.referredBy = referrer.id;
+  if (resolved.kind === 'agent') {
+    referredUser.agent_referred_by = referrer.id;
+  } else {
+    referredUser.referredBy = referrer.id;
+  }
   referredUser.updated_at = new Date().toISOString();
   db.saveToFile();
 
   return {
     success: true,
-    message: 'کد معرف با موفقیت ثبت شد.',
-    data: { user_id: referrer.id, referral_code: referrer.referral_code || null },
+    message: resolved.kind === 'agent'
+      ? 'کد معرف نمایندگی با موفقیت ثبت شد.'
+      : 'کد معرف همکاری در فروش با موفقیت ثبت شد.',
+    data: {
+      user_id: referrer.id,
+      referral_code: referrer.referral_code || null,
+      agent_referral_code: referrer.agent_referral_code || null,
+      kind: resolved.kind,
+    },
   };
 }
 
