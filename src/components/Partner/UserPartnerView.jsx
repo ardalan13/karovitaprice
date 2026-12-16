@@ -310,7 +310,7 @@ export function UserPartnerView() {
           openRequest={affOpenAgentReq}
           rejectedRequest={affRejectedAgentReq}
           purchaseCount={affProgress.confirmed_purchases_count || 0}
-          requiredPurchases={affProgress.required_for_agent || 3}
+          requiredPurchases={affProgress.required_for_agent ?? 0}
           eligible={affProgress.eligible_for_agent_request}
           onSubmitted={load}
         />

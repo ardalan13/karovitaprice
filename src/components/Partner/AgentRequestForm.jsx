@@ -35,8 +35,9 @@ function FormRow({ label, required, hint, children }) {
   return (<div style={{ marginBottom: 10 }}><label style={{ display: 'block', fontSize: 13, color: '#334155', marginBottom: 4 }}>{label}{required && <span style={{ color: '#dc2626' }}> *</span>}</label>{children}{hint && <div style={{ fontSize: 12, color: '#64748b', marginTop: 4, lineHeight: 1.8 }}>{hint}</div>}</div>);
 }
 
-export function AgentRequestForm({ openRequest, rejectedRequest, purchaseCount = 0, requiredPurchases = 3, eligible, onSubmitted }) {
-  const required = Number(requiredPurchases) || 3;
+export function AgentRequestForm({ openRequest, rejectedRequest, purchaseCount = 0, requiredPurchases = 0, eligible, onSubmitted }) {
+  const parsedRequired = Number(requiredPurchases);
+  const required = Number.isFinite(parsedRequired) && parsedRequired > 0 ? parsedRequired : 0;
   const count = Number(purchaseCount) || 0;
   const canRequest = typeof eligible === 'boolean' ? eligible : count >= required;
   const [reqForm, setReqForm] = useState(emptyReqForm);
