@@ -22,6 +22,10 @@ function collectUsedSalesManagerCodes(excludeUserId?: number): Set<string> {
     const smc = normalizeSalesManagerCode(u.sales_manager_code);
     if (smc) used.add(smc);
   }
+  for (const code of db.agentReferralCodeHistory || []) {
+    const normalized = String(code || '').trim().toUpperCase();
+    if (normalized) used.add(normalized);
+  }
   return used;
 }
 
