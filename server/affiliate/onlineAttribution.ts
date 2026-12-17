@@ -48,10 +48,11 @@ function productNameForOrder(order: Order): string {
 }
 
 /**
- * وقتی سفارشی «پرداخت‌شده» می‌شود و خریدار با کد معرفِ یک نماینده ثبت‌نام کرده
- * باشد، یک رکورد فروش تاییدشده برای نماینده ساخته می‌شود تا پورسانت، کیف پول و
- * مسیر ارتقای نماینده به‌درستی فعال شوند.
+ * وقتی سفارشی «پرداخت‌شده» می‌شود، یک رکورد فروش تاییدشده برای صاحب فروش ساخته
+ * می‌شود تا پورسانت، کیف پول و مسیر ارتقای نماینده به‌درستی فعال شوند.
  *
+ * - نقش خریدار لحظه‌ی خرید تعیین‌کننده است: خریدار نماینده/مدیر باشد فروش مال خودش
+ *   است؛ خریدار کاربر عادی باشد فروش مال نماینده‌ای است که کدش را زده است.
  * - idempotent بر اساس order_id (کال‌بک درگاه/تغییر وضعیت ادمین چندباره امن است)
  * - هرگز برای پرداخت خطا ایجاد نمی‌کند
  */
@@ -64,7 +65,13 @@ export function attributePaidOrderToAgent(orderId: number): OnlineAttributionRes
     const buyer = db.getUserById(Number(order.user_id));
     if (!buyer || buyer.deleted_at) return { created: false, reason: 'buyer_not_found' };
 
-    const agentId = Number(buyer.agent_referred_by || 0);
+    // نقش خریدار در همان لحظه بررسی می‌شود:
+    // - خریدار نماینده یا مدیر فروش است → فروش به خودِ او تعلق می‌گیرد
+    //   (فقط پورسانت نمایندگی به کیف پول خودش؛ سهم مدیر بالاسری جداگانه تسویه می‌شود)
+    // - خریدار کاربر عادی است → فروش به نماینده‌ای تعلق می‌گیرد که کدش را زده است
+    const buyerRole = getEffectiveAffiliateRole(buyer);
+    const buyerIsAffiliate = buyerRole === 'agent' || buyerRole === 'manager';
+    const agentId = buyerIsAffiliate ? buyer.id : Number(buyer.agent_referred_by || 0);
     if (!agentId) return { created: false, reason: 'no_agent_referral' };
 
     const agent = db.getUserById(agentId);
@@ -86,8 +93,11 @@ export function attributePaidOrderToAgent(orderId: number): OnlineAttributionRes
 
     // حفظ قاعده «هر مشتری فقط برای یک نماینده» (در صورت وجود رکورد متعارض معتبر)
     // رکوردهای نماینده‌ی حذف‌شده تعارض حساب نمی‌شوند تا مشتری پس از حذف آن نماینده قفل نماند.
+    // برای خرید خودِ نماینده/مدیر اعمال نمی‌شود؛ چون نقش او عوض شده و فروش مال خودش است.
     const buyerMobile = normalizeIranMobile(buyer.mobile);
-    const conflicting = db.affiliateSales.find(
+    const conflicting = buyerIsAffiliate
+      ? undefined
+      : db.affiliateSales.find(
       (s) =>
         normalizeIranMobile(s.customer_mobile) === buyerMobile &&
         s.status !== 'rejected' &&
