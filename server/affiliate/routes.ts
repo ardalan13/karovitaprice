@@ -21,6 +21,7 @@ import {
   getAgentApplicationPrefill,
 } from './applicationService';
 import { createReferralSale, listMyReferrals } from './salesService';
+import { attributePaidOrderToAgent } from './onlineAttribution';
 import { getReferralOverviewForUser } from './referralOverview';
 import { STANDARD_REJECTION_REASONS } from './rejectionReasons';
 import {
@@ -735,6 +736,39 @@ export function createAffiliateRouter(
       return res.status(404).json({ code: 'PENDING_NOT_FOUND', message: result.error });
     }
     return res.json({ message: 'پورسانت این فروش آزاد شد.', wallet: result });
+  });
+
+  /**
+   * دوباره‌سازی انتساب خرید پرداخت‌شده به نماینده (ادمین).
+   * attributePaidOrderToAgent ایدیپوتنت است: اگر قبلاً ثبت شده، دوباره رکورد/پورسانت نمی‌سازد.
+   * برای جبران خریدهایی که پیش از رفع باگ انتساب، رد شده‌اند.
+   */
+  router.post('/admin/orders/:id/re-attribute', authMiddleware, adminMiddleware, (req: Request, res: Response) => {
+    const orderId = Number(req.params.id);
+    if (!Number.isInteger(orderId) || orderId < 1) {
+      return res.status(400).json({ code: 'INVALID_ORDER_ID', message: 'شناسه سفارش نامعتبر است.' });
+    }
+    const order = db.orders.find((o) => o.id === orderId);
+    if (!order) {
+      return res.status(404).json({ code: 'ORDER_NOT_FOUND', message: 'سفارش یافت نشد.' });
+    }
+    const result = attributePaidOrderToAgent(orderId);
+    if (result.created) {
+      return res.json({ message: 'انتساب خرید به نماینده ثبت و پورسانت صادر شد.', sale: result.sale });
+    }
+    const reasonMessages: Record<string, string> = {
+      already_attributed: 'این سفارش قبلاً به نماینده منتسب شده است.',
+      order_not_paid: 'سفارش پرداخت‌شده نیست.',
+      order_not_found: 'سفارش یافت نشد.',
+      buyer_not_found: 'خریدار سفارش یافت نشد.',
+      no_agent_referral: 'خریدار با کد معرف نماینده‌ای ثبت‌نام نکرده است.',
+      agent_not_found: 'نماینده‌ی معرف یافت نشد.',
+      agent_role_invalid: 'نماینده‌ی معرف سطح نمایندگی ندارد.',
+      invalid_amount: 'مبلغ سفارش نامعتبر است.',
+      customer_attributed_to_other_agent: 'این مشتری قبلاً برای نماینده‌ی دیگری ثبت شده است.',
+      internal_error: 'خطای داخلی رخ داد.',
+    };
+    return res.status(409).json({ code: 'NOT_CREATED', reason: result.reason, message: reasonMessages[result.reason || 'internal_error'] || result.reason });
   });
 
   // ============================================================================

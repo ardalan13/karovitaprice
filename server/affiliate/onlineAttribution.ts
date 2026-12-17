@@ -16,6 +16,16 @@ function displayName(user: User): string {
   );
 }
 
+/**
+ * آیا نماینده‌ای که این رکورد فروش برایش ثبت شده هنوز وجود دارد؟
+ * پس از حذف کامل یک کاربر/نماینده، رکوردهای فروش (و کیف پول) او باقی می‌مانند؛
+ * این رکوردهای «یتیم» نباید مانع انتساب خریدهای همان مشتری به نماینده جدید شوند.
+ */
+function saleOwnerStillExists(sale: AffiliateSaleRecord): boolean {
+  const owner = db.getUserById(Number(sale.agent_id));
+  return Boolean(owner && !owner.deleted_at);
+}
+
 function productNameForOrder(order: Order): string {
   const subscription = (db.subscriptions || []).find((s) => Number(s.order_id) === Number(order.id));
   if (subscription?.title) return subscription.title;
@@ -74,13 +84,15 @@ export function attributePaidOrderToAgent(orderId: number): OnlineAttributionRes
     const existing = db.affiliateSales.find((s) => Number(s.order_id) === Number(order.id));
     if (existing) return { created: false, reason: 'already_attributed', sale: existing };
 
-    // حفظ قاعده «هر مشتری فقط برای یک نماینده» (در صورت وجود رکورد دستی متعارض)
+    // حفظ قاعده «هر مشتری فقط برای یک نماینده» (در صورت وجود رکورد متعارض معتبر)
+    // رکوردهای نماینده‌ی حذف‌شده تعارض حساب نمی‌شوند تا مشتری پس از حذف آن نماینده قفل نماند.
     const buyerMobile = normalizeIranMobile(buyer.mobile);
     const conflicting = db.affiliateSales.find(
       (s) =>
         normalizeIranMobile(s.customer_mobile) === buyerMobile &&
         s.status !== 'rejected' &&
-        s.agent_id !== agent.id
+        s.agent_id !== agent.id &&
+        saleOwnerStillExists(s)
     );
     if (conflicting) {
       console.warn(
