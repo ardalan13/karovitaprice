@@ -229,6 +229,7 @@ export function AffiliatePanelView() {
   const openManagerReq = dash?.open_requests?.manager_upgrade;
   const openAgentReq = dash?.open_requests?.agent_request;
   const rejectedAgentReq = dash?.rejected_requests?.agent_request || null;
+  const rejectedManagerReq = dash?.rejected_requests?.manager_upgrade || null;
 
   const referralOrigin = typeof window !== 'undefined' ? window.location.origin : '';
   const agentReferralCode = user.agent_referral_code || '';
@@ -336,7 +337,7 @@ export function AffiliatePanelView() {
             {isManager && <ManagerTeamView />}
             <div className="affiliate-panel__work-grid">
             {role === 'agent' && (
-              <ManagerUpgradeCard className="affiliate-panel__card" progress={progress} openRequest={openManagerReq} onSubmitted={load} />
+              <ManagerUpgradeCard className="affiliate-panel__card" progress={progress} openRequest={openManagerReq} rejectedRequest={rejectedManagerReq} onSubmitted={load} />
             )}
 
             <div className="affiliate-panel__card affiliate-panel__sale-card">

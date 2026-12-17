@@ -2,6 +2,7 @@ import { db, AffiliateApplication, AffiliateApplicationType, AffiliateApplicatio
 import { getEffectiveAffiliateRole, normalizeIranMobile, sanitizeUserForAffiliate } from './authService';
 import { ensureAgentReferralCode } from './hierarchyService';
 import { ensureSalesManagerCode, isActiveSalesManager } from './managerCodeService';
+import { normalizeSalesManagerCode } from './managerCodeLib';
 import { createReferralSale, countDistinctVerifiedCustomers, parseCsvSalesText } from './salesService';
 import { settleCommissionsForSale, reverseCommissionsForSale } from './walletService';
 import { mapTypeToApi } from './applicationService';
@@ -360,6 +361,7 @@ export function importCsvSalesForAdmin(csvText: string, adminId: number, autoVer
         (u.mobile === normalizedPhone ||
           (u.referral_code && u.referral_code.toUpperCase() === cleanId.toUpperCase()) ||
           (u.agent_referral_code && u.agent_referral_code.toUpperCase() === cleanId.toUpperCase()) ||
+          (u.sales_manager_code && normalizeSalesManagerCode(u.sales_manager_code) === normalizeSalesManagerCode(cleanId)) ||
           String(u.id) === cleanId)
     );
     if (!agent) {

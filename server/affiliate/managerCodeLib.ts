@@ -37,6 +37,18 @@ export function transliterateNameToLatin(input: string): string {
 }
 
 /**
+ * یکدست‌سازی کد معرف مدیر فروش: حذف فاصله/جداکننده، تبدیل ارقام فارسی/عربی به لاتین
+ * و تبدیل حروف به بزرگ تا مقایسه به بزرگی و کوچکی حروف حساس نباشد.
+ */
+export function normalizeSalesManagerCode(input?: string | null): string {
+  return String(input ?? '')
+    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '');
+}
+
+/**
  * کدهای کاندید برای یک مدیر فروش — به ترتیب اولویت.
  */
 export function buildSalesManagerCodeCandidates(fullName: string, userId: number): string[] {

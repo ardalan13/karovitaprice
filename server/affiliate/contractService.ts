@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { db, User, Company, AffiliateContractLevel, AffiliateContractAcceptance } from '../db';
+import { db, User, Company, AffiliateApplication, AffiliateContractLevel, AffiliateContractAcceptance, normalizeNationalCodeInput } from '../db';
 import { OFFICIAL_SELLER_INFO } from '../taxInvoiceService';
 import { getEffectiveAffiliateRole } from './authService';
 
@@ -251,20 +251,51 @@ function buildClauses(level: AffiliateContractLevel, agentRate: number, managerR
   ];
 }
 
+/** رشته‌ی عددی ساده (بدون جداکننده/فرمت) با حفظ صفر ابتدایی و ارقام لاتین */
+function rawIdentifier(value?: string | number | null): string {
+  if (value === null || value === undefined) return '';
+  return normalizeNationalCodeInput(String(value));
+}
+
+function approvedApplicationsOf(userId: number): AffiliateApplication[] {
+  return (db.affiliateApplications || [])
+    .filter((a) => a.user_id === userId && a.status === 'approved')
+    .sort((a, b) => {
+      const ta = new Date(a.reviewed_at || a.updated_at || a.created_at).getTime();
+      const tb = new Date(b.reviewed_at || b.updated_at || b.created_at).getTime();
+      return tb - ta;
+    });
+}
+
+function firstFilled(...values: Array<string | null | undefined>): string {
+  for (const v of values) {
+    if (v !== null && v !== undefined && String(v).trim()) return String(v).trim();
+  }
+  return '';
+}
+
 function buildContractPartyTwo(user: User, company?: Company | null): ContractPartyTwo {
-  const fullName =
-    [user.first_name, user.last_name].filter(Boolean).join(' ').trim() ||
-    (user.name || '').trim() ||
-    `کاربر ${user.mobile}`;
+  // اطلاعات واقعی از پروفایل کاربر؛ در صورت خالی‌بودن، از آخرین درخواست تاییدشده‌ی او
+  const approved = approvedApplicationsOf(user.id);
+  const extra = <K extends keyof AffiliateApplication>(key: K) => firstFilled(...approved.map((a) => a[key] as string | null | undefined));
+
+  const fullName = firstFilled(
+    [user.first_name, user.last_name].filter(Boolean).join(' '),
+    user.name,
+    extra('full_name')
+  );
+  const nationalCode = rawIdentifier(firstFilled(user.national_code, extra('national_code')));
+  const mobile = rawIdentifier(firstFilled(user.mobile, extra('mobile')));
+
   return {
-    full_name: fullName,
-    national_code: user.national_code || null,
-    mobile: user.mobile,
-    email: user.email || null,
-    job_title: user.job_title || null,
+    full_name: fullName || mobile,
+    national_code: nationalCode || null,
+    mobile,
+    email: firstFilled(user.email, extra('email')) || null,
+    job_title: firstFilled(user.job_title, extra('activity_field')) || null,
     company_name: company?.name || null,
-    city: company?.city || null,
-    address: company?.address || null,
+    city: firstFilled(company?.city, user.affiliate_city, extra('city')) || null,
+    address: firstFilled(company?.address) || null,
     account_created_at: user.created_at || null,
     effective_affiliate_role: getEffectiveAffiliateRole(user),
   };
@@ -304,10 +335,10 @@ export function buildAffiliateContract(user: User, level: AffiliateContractLevel
     subtitle: `نسخه ${version} — اعتبار یک‌ساله از تاریخ پذیرش`,
     party_one: {
       company_name: OFFICIAL_SELLER_INFO.company_name,
-      national_id: OFFICIAL_SELLER_INFO.national_id,
-      registration_number: OFFICIAL_SELLER_INFO.registration_number,
+      national_id: rawIdentifier(OFFICIAL_SELLER_INFO.national_id),
+      registration_number: rawIdentifier(OFFICIAL_SELLER_INFO.registration_number),
       address: OFFICIAL_SELLER_INFO.address,
-      phone: OFFICIAL_SELLER_INFO.phone,
+      phone: rawIdentifier(OFFICIAL_SELLER_INFO.phone),
       website: OFFICIAL_SELLER_INFO.website,
     },
     party_two,

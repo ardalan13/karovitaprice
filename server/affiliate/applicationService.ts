@@ -4,6 +4,12 @@ import { countDistinctVerifiedCustomers, getDistinctVerifiedSalesForAgent } from
 import { findActiveSalesManagerByCode } from './managerCodeService';
 import { getReferredUsers, countReferredPaidOrders } from '../referralService';
 import { findNationalCodeConflict, NATIONAL_CODE_TAKEN_MESSAGE } from '../nationalCodeService';
+import { STANDARD_REJECTION_REASONS, getRejectionLabel } from './rejectionReasons';
+
+function readableRejectionReason(reason?: string | null): string | null {
+  if (!reason) return null;
+  return STANDARD_REJECTION_REASONS.some((r) => r.code === reason) ? getRejectionLabel(reason) : reason;
+}
 
 const rawMinConfirmedPurchases = Number(process.env.AGENT_REQUEST_MIN_CONFIRMED_PURCHASES ?? 0);
 export const MIN_CONFIRMED_PURCHASES_FOR_AGENT = Number.isFinite(rawMinConfirmedPurchases) && rawMinConfirmedPurchases > 0
@@ -269,7 +275,8 @@ export function listMyApplications(userId: number) {
       ...a,
       request_type: mapTypeToApi(a.type),
       user_note: a.description || null,
-      admin_note: a.rejection_reason || null,
+      admin_note: readableRejectionReason(a.rejection_reason),
+      rejectionReason: readableRejectionReason(a.rejection_reason),
     }));
 }
 

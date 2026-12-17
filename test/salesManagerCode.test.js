@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   transliterateNameToLatin,
   buildSalesManagerCodeCandidates,
+  normalizeSalesManagerCode,
 } from '../server/affiliate/managerCodeLib.ts';
 
 describe('Sales Manager Invite Code Generation', () => {
@@ -38,5 +39,13 @@ describe('Sales Manager Invite Code Generation', () => {
     const cands = buildSalesManagerCodeCandidates('aa', 7);
     assert.ok(!cands.some((c) => c.length >= 3 && !c.startsWith('SM')));
     assert.ok(cands.includes('SM7'));
+  });
+
+  it('normalizes manager code input: trim, case, separators, Persian/Arabic digits', () => {
+    assert.equal(normalizeSalesManagerCode('  dgrgdfgdavdi  '), 'DGRGDFGDAVDI');
+    assert.equal(normalizeSalesManagerCode('SM ۱۲۳'), 'SM123');
+    assert.equal(normalizeSalesManagerCode('sm-١٢٣'), 'SM123');
+    assert.equal(normalizeSalesManagerCode('POURYAAHMADI'), 'POURYAAHMADI');
+    assert.equal(normalizeSalesManagerCode(null), '');
   });
 });
