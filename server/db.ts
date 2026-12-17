@@ -662,6 +662,9 @@ class Database {
     odoo_webhook_secret: process.env.ODOO_AFFILIATE_WEBHOOK_SECRET || null,
   };
   public appliedMigrations: Record<string, boolean> = {};
+  // تاریخچه کدهای معرف نمایندگی تخصیص‌یافته؛ حتی پس از حذف کامل کاربر باقی می‌ماند
+  // تا هیچ کد معرفی هرگز دوباره به کاربر دیگری تخصیص داده نشود.
+  public agentReferralCodeHistory: string[] = [];
   public affiliateCommissionSettings: AffiliateCommissionSettings = {
     // پیوست نرخ پورسانت — قابل تغییر از پنل مدیریت (بند ۳ قرارداد)
     agent_commission_rate: 20,
@@ -999,6 +1002,7 @@ class Database {
         affiliateContractAcceptances: this.affiliateContractAcceptances,
         affiliateSettings: this.affiliateSettings,
         appliedMigrations: this.appliedMigrations,
+        agentReferralCodeHistory: this.agentReferralCodeHistory,
         affiliateCommissionSettings: this.affiliateCommissionSettings,
         wallets: this.wallets,
         walletTransactions: this.walletTransactions,
@@ -1112,6 +1116,11 @@ class Database {
           }
           if (data.appliedMigrations && typeof data.appliedMigrations === 'object') {
             this.appliedMigrations = data.appliedMigrations;
+          }
+          if (data.agentReferralCodeHistory && Array.isArray(data.agentReferralCodeHistory)) {
+            this.agentReferralCodeHistory = data.agentReferralCodeHistory
+              .map((c: unknown) => String(c || '').trim().toUpperCase())
+              .filter(Boolean);
           }
           if (data.affiliateContractAcceptances && Array.isArray(data.affiliateContractAcceptances)) {
             this.affiliateContractAcceptances = data.affiliateContractAcceptances;
@@ -1632,10 +1641,26 @@ class Database {
     return newUser;
   }
 
+  /**
+   * ثبت کد معرف نمایندگی در تاریخچه دائمی. خروجی true یعنی کد جدید بود.
+   * ذخیره‌سازی روی دیسک با saveToFile توسط فراخواننده انجام می‌شود.
+   */
+  rememberAgentReferralCode(code?: string | null): boolean {
+    const normalized = String(code || '').trim().toUpperCase();
+    if (!normalized) return false;
+    if (!Array.isArray(this.agentReferralCodeHistory)) this.agentReferralCodeHistory = [];
+    if (this.agentReferralCodeHistory.includes(normalized)) return false;
+    this.agentReferralCodeHistory.push(normalized);
+    return true;
+  }
+
   deleteUserCompletely(userId: number): boolean {
     const user = this.getUserById(userId);
     if (!user) return false;
     const mobile = user.mobile;
+
+    // کد معرف نمایندگی کاربر حذف‌شده برای همیشه رزرو می‌ماند تا به کاربر دیگری داده نشود.
+    this.rememberAgentReferralCode(user.agent_referral_code);
 
     // 1. Remove user from users array
     this.users = (this.users || []).filter(u => u.id !== userId);

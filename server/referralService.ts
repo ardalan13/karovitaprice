@@ -36,6 +36,10 @@ function existingCodes(): Set<string> {
     if (u.agent_referral_code) used.add(u.agent_referral_code.toUpperCase());
     if (u.sales_manager_code) used.add(u.sales_manager_code.toUpperCase());
   }
+  for (const code of db.agentReferralCodeHistory || []) {
+    const normalized = String(code || '').trim().toUpperCase();
+    if (normalized) used.add(normalized);
+  }
   return used;
 }
 

@@ -1,35 +1,12 @@
 import { db, User } from '../db';
-import { normalizeIranMobile, sanitizeUserForAffiliate } from './authService';
-
-/** ارقام موبایل به شکل 09XXXXXXXXX (بدون فاصله/خط تیره) */
-function mobileDigits(mobile: string): string {
-  return normalizeIranMobile(mobile).replace(/\D/g, '');
-}
+import { sanitizeUserForAffiliate } from './authService';
+import { generateRandomAgentReferralCode } from './agentCodeLib';
 
 /**
- * کدهای کاندید معرف نمایندگی برای یک موبایل.
- * قاعده اصلی: ۴ رقم آخر موبایل. در صورت تداخل، به‌صورت ایمن از ۵ رقم به بالا
- * (همچنان از انتهای موبایل) استفاده می‌شود تا کد یکتا بماند.
+ * مجموعه کدهای استفاده‌شده در همه فضاهای نام (کد همکاری، کد معرف نمایندگی،
+ * کد مدیر فروش) به‌اضافه تاریخچه کدهای معرف نمایندگی (شامل کاربران حذف‌شده)
+ * تا هیچ کد معرفی هرگز تکراری/بازاستفاده نشود.
  */
-export function buildAgentReferralCodeCandidates(mobile: string): string[] {
-  const digits = mobileDigits(mobile);
-  const candidates: string[] = [];
-  for (let len = 4; len <= digits.length; len++) {
-    candidates.push(digits.slice(-len));
-  }
-  return candidates;
-}
-
-export function pickUniqueAgentReferralCode(
-  mobile: string,
-  isTaken: (code: string) => boolean
-): string | null {
-  for (const candidate of buildAgentReferralCodeCandidates(mobile)) {
-    if (!isTaken(candidate)) return candidate;
-  }
-  return null;
-}
-
 function collectUsedCodes(excludeUserId?: number): Set<string> {
   const used = new Set<string>();
   for (const u of db.users) {
@@ -38,46 +15,53 @@ function collectUsedCodes(excludeUserId?: number): Set<string> {
     if (u.agent_referral_code) used.add(u.agent_referral_code.toUpperCase());
     if (u.sales_manager_code) used.add(u.sales_manager_code.toUpperCase());
   }
+  for (const code of db.agentReferralCodeHistory || []) {
+    const normalized = String(code || '').trim().toUpperCase();
+    if (normalized) used.add(normalized);
+  }
   return used;
 }
 
 /**
- * در زمان تایید نمایندگی (agent) کد معرف نمایندگی (۴ رقم آخر موبایل) را
- * یکتا تولید و ثبت می‌کند. کد همکاری در فروش (referral_code) دست‌نخورده می‌ماند.
+ * در زمان تایید نمایندگی (agent) کد معرف نمایندگی تصادفی و یکتا تولید و ثبت
+ * می‌کند. کد همکاری در فروش (referral_code) دست‌نخورده می‌ماند. کد تولیدشده
+ * در تاریخچه دائمی ثبت می‌شود تا پس از حذف/تغییر کاربر هرگز بازاستفاده نشود.
  */
 export function ensureAgentReferralCode(user: User): string {
   if (user.agent_referral_code && user.agent_referral_code.trim()) {
-    return user.agent_referral_code.trim().toUpperCase();
+    const existing = user.agent_referral_code.trim().toUpperCase();
+    if (db.rememberAgentReferralCode(existing)) {
+      user.updated_at = new Date().toISOString();
+      db.saveToFile();
+    }
+    return existing;
   }
   const used = collectUsedCodes(user.id);
   if (user.referral_code) used.add(user.referral_code.toUpperCase());
-  let code = pickUniqueAgentReferralCode(user.mobile, (candidate) => used.has(candidate));
-  if (!code) {
-    // حالت بسیار نادر: حتی کل شماره موبایل هم به‌عنوان کد استفاده شده است.
-    const base = mobileDigits(user.mobile) || String(user.id);
-    for (let i = 1; i <= 999; i++) {
-      const candidate = `${base}${i}`;
-      if (!used.has(candidate)) {
-        code = candidate;
-        break;
-      }
-    }
-  }
+  if (user.sales_manager_code) used.add(user.sales_manager_code.toUpperCase());
+  const code = generateRandomAgentReferralCode((candidate) => used.has(candidate));
   if (!code) {
     throw new Error(`تولید کد معرف نمایندگی برای کاربر ${user.id} ممکن نشد.`);
   }
   user.agent_referral_code = code;
   user.updated_at = new Date().toISOString();
+  db.rememberAgentReferralCode(code);
   db.saveToFile();
   return code;
 }
 
 /**
- * تخصیص کد معرف نمایندگی به همه نمایندگان/مدیران فعلی که هنوز کد ندارند.
- * به‌صورت قطعی و بر اساس ترتیب شناسه کاربر انجام می‌شود تا در تداخل ۴ رقم آخر،
- * کاربر قدیمی‌تر کد کوتاه‌تر را بگیرد.
+ * تخصیص کد معرف نمایندگی تصادفی به همه نمایندگان/مدیران فعلی که هنوز کد ندارند
+ * و ثبت تاریخچه کدهای موجود (برای حفظ یکتایی پس از حذف کاربران).
  */
 export function backfillAgentReferralCodes(): { total: number; assigned: number } {
+  let historyChanged = false;
+  for (const u of db.users) {
+    if (u.agent_referral_code && db.rememberAgentReferralCode(u.agent_referral_code)) {
+      historyChanged = true;
+    }
+  }
+
   const targets = db.users
     .filter(
       (u) =>
@@ -87,19 +71,23 @@ export function backfillAgentReferralCodes(): { total: number; assigned: number 
     )
     .sort((a, b) => a.id - b.id);
 
-  if (targets.length === 0) return { total: 0, assigned: 0 };
+  if (targets.length === 0) {
+    if (historyChanged) db.saveToFile();
+    return { total: 0, assigned: 0 };
+  }
 
   const used = collectUsedCodes();
   let assigned = 0;
   for (const user of targets) {
-    const code = pickUniqueAgentReferralCode(user.mobile, (candidate) => used.has(candidate));
+    const code = generateRandomAgentReferralCode((candidate) => used.has(candidate));
     if (!code) continue;
     user.agent_referral_code = code;
     user.updated_at = new Date().toISOString();
+    db.rememberAgentReferralCode(code);
     used.add(code);
     assigned++;
   }
-  if (assigned > 0) db.saveToFile();
+  if (assigned > 0 || historyChanged) db.saveToFile();
   return { total: targets.length, assigned };
 }
 
