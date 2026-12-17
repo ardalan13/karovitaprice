@@ -2,6 +2,12 @@ import { db, AffiliateSaleRecord, AffiliateSaleSource } from '../db';
 import { normalizeIranMobile } from './authService';
 import { settleCommissionsForSale } from './walletService';
 
+/** نماینده‌ی صاحب این رکورد فروش هنوز وجود دارد؟ (رکورد نماینده‌ی حذف‌شده تعارض حساب نمی‌شود) */
+function saleOwnerStillExists(sale: AffiliateSaleRecord): boolean {
+  const owner = db.getUserById(Number(sale.agent_id));
+  return Boolean(owner && !owner.deleted_at);
+}
+
 export interface CreateReferralSaleInput {
   agent_id: number;
   customer_name: string;
@@ -69,11 +75,13 @@ export function createReferralSale(
   }
 
   // جلوگیری از ثبت تکراری یک مشتری برای چند نماینده (در رکوردهای در انتظار یا تاییدشده)
+  // رکوردهای نماینده‌ی حذف‌شده تعارض حساب نمی‌شوند.
   const conflictOtherAgent = db.affiliateSales.find(
     s =>
       normalizeIranMobile(s.customer_mobile) === customerPhone &&
       s.status !== 'rejected' &&
-      s.agent_id !== input.agent_id
+      s.agent_id !== input.agent_id &&
+      saleOwnerStillExists(s)
   );
   if (conflictOtherAgent) {
     return {
