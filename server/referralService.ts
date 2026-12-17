@@ -1,4 +1,5 @@
 import { db, User } from './db';
+import { normalizeSalesManagerCode } from './affiliate/managerCodeLib';
 
 // ============================================================================
 // REFERRAL SERVICE (ماژول معرفی — فاز اول: بدون پورسانت، بدون قرارداد، بدون تاییدیه)
@@ -74,7 +75,7 @@ export function getUserByAgentReferralCode(input?: string | null): User | undefi
   return db.users.find(u => !u.deleted_at && u.agent_referral_code && u.agent_referral_code.toUpperCase() === normalized);
 }
 
-export type ReferralCodeKind = 'affiliate' | 'agent';
+export type ReferralCodeKind = 'affiliate' | 'agent' | 'sales_manager';
 
 export type ResolvedReferralCode =
   | { ok: true; kind: ReferralCodeKind; user: User }
@@ -97,8 +98,12 @@ export function resolveReferralCode(input?: string | null): ResolvedReferralCode
   const agentMatches = db.users.filter(
     u => !u.deleted_at && u.agent_referral_code && u.agent_referral_code.toUpperCase() === normalized
   );
+  // کد اختصاصی مدیران فروش نیز یک کد معرف معتبر است (علاوه بر کد همکاری و کد نمایندگی)
+  const managerMatches = db.users.filter(
+    u => !u.deleted_at && normalizeSalesManagerCode(u.sales_manager_code) === normalized
+  );
 
-  if (affiliateMatches.length > 1 || agentMatches.length > 1) {
+  if (affiliateMatches.length > 1 || agentMatches.length > 1 || managerMatches.length > 1) {
     return {
       ok: false,
       reason: 'ambiguous',
@@ -106,14 +111,19 @@ export function resolveReferralCode(input?: string | null): ResolvedReferralCode
     };
   }
 
-  const affiliate = affiliateMatches[0];
-  const agent = agentMatches[0];
-
-  if (affiliate && agent) {
-    // در حالت نادرِ یکسان بودن کد یک کاربر در هر دو فضای نام، کد عددی را نمایندگی در نظر می‌گیریم.
-    if (affiliate.id === agent.id) {
-      return { ok: true, kind: 'agent', user: agent };
+  const matched = new Map<number, { user: User; kinds: ReferralCodeKind[] }>();
+  const record = (users: User[], kind: ReferralCodeKind) => {
+    for (const u of users) {
+      const entry = matched.get(u.id) || { user: u, kinds: [] };
+      entry.kinds.push(kind);
+      matched.set(u.id, entry);
     }
+  };
+  record(affiliateMatches, 'affiliate');
+  record(agentMatches, 'agent');
+  record(managerMatches, 'sales_manager');
+
+  if (matched.size > 1) {
     return {
       ok: false,
       reason: 'ambiguous',
@@ -121,10 +131,13 @@ export function resolveReferralCode(input?: string | null): ResolvedReferralCode
     };
   }
 
-  if (agent) return { ok: true, kind: 'agent', user: agent };
-  if (affiliate) return { ok: true, kind: 'affiliate', user: affiliate };
+  const only = matched.values().next().value;
+  if (!only) return { ok: false, reason: 'not_found', message: 'کد معرف یافت نشد.' };
 
-  return { ok: false, reason: 'not_found', message: 'کد معرف یافت نشد.' };
+  // در حالت نادرِ یکسان بودن کد یک کاربر در چند فضای نام، اولویت با نمایندگی است.
+  const priority: ReferralCodeKind[] = ['agent', 'sales_manager', 'affiliate'];
+  const kind = priority.find(k => only.kinds.includes(k)) || 'affiliate';
+  return { ok: true, kind, user: only.user };
 }
 
 export function getReferredUsers(referrerId: number): User[] {
@@ -336,7 +349,7 @@ export function registerReferral(referredUserId: number, referralCode: string): 
     return { success: false, message: 'برای این کاربر قبلاً کد معرف ثبت شده است.' };
   }
 
-  if (resolved.kind === 'agent') {
+  if (resolved.kind === 'agent' || resolved.kind === 'sales_manager') {
     referredUser.agent_referred_by = referrer.id;
   } else {
     referredUser.referredBy = referrer.id;
@@ -348,7 +361,9 @@ export function registerReferral(referredUserId: number, referralCode: string): 
     success: true,
     message: resolved.kind === 'agent'
       ? 'کد معرف نمایندگی با موفقیت ثبت شد.'
-      : 'کد معرف همکاری در فروش با موفقیت ثبت شد.',
+      : resolved.kind === 'sales_manager'
+        ? 'کد معرف مدیر فروش با موفقیت ثبت شد.'
+        : 'کد معرف همکاری در فروش با موفقیت ثبت شد.',
     data: {
       user_id: referrer.id,
       referral_code: referrer.referral_code || null,

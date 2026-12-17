@@ -10,6 +10,9 @@ const faNum = (n) => {
   }
 };
 
+// شناسه‌های عددی (شناسه ملی، کد ملی، شماره ثبت، موبایل) بدون جداکننده و با حفظ صفر ابتدایی
+const rawId = (v) => (v === null || v === undefined ? '' : String(v));
+
 const LEVEL_LABEL = {
   agent: 'قرارداد نمایندگی فروش (سطح ۱)',
   manager: 'قرارداد مدیریت فروش (سطح ۲)',
@@ -101,10 +104,12 @@ export function ContractGateModal({ level = 'agent', onAccepted }) {
           <>
             <div style={metaBox}>
               <div>
-                <b>طرف اول:</b> {partyOne.company_name} — شناسه ملی {faNum(partyOne.national_id)} — شماره ثبت {faNum(partyOne.registration_number)}
+                <b>طرف اول:</b> {partyOne.company_name} — شناسه ملی <span dir="ltr">{rawId(partyOne.national_id)}</span> — شماره ثبت <span dir="ltr">{rawId(partyOne.registration_number)}</span>
               </div>
               <div style={{ marginTop: 4 }}>
-                <b>طرف دوم:</b> {partyTwo.full_name || 'کاربر'} {partyTwo.national_code ? `— کد ملی ${faNum(partyTwo.national_code)}` : ''} {partyTwo.mobile ? `— موبایل ${faNum(partyTwo.mobile)}` : ''}
+                <b>طرف دوم:</b> {partyTwo.full_name || 'کاربر'}
+                {partyTwo.national_code ? <> — کد ملی <span dir="ltr">{rawId(partyTwo.national_code)}</span></> : null}
+                {partyTwo.mobile ? <> — موبایل <span dir="ltr">{rawId(partyTwo.mobile)}</span></> : null}
               </div>
               <div style={{ marginTop: 4 }}>
                 <b>نسخه:</b> {contract.version}

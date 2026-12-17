@@ -120,6 +120,7 @@ export function UserPartnerView() {
   const affOpenAgentReq = affSummary.open_requests?.agent_request || null;
   const affOpenManagerReq = affSummary.open_requests?.manager_upgrade || null;
   const affRejectedAgentReq = affSummary.rejected_requests?.agent_request || null;
+  const affRejectedManagerReq = affSummary.rejected_requests?.manager_upgrade || null;
   const affProgress = affSummary.progress || {};
 
   return (
@@ -330,7 +331,7 @@ export function UserPartnerView() {
 
       {affRole === 'agent' && (
         <div style={{ marginTop: 16 }}>
-          <ManagerUpgradeCard progress={affProgress} openRequest={affOpenManagerReq} onSubmitted={load} />
+          <ManagerUpgradeCard progress={affProgress} openRequest={affOpenManagerReq} rejectedRequest={affRejectedManagerReq} onSubmitted={load} />
         </div>
       )}
     </div>

@@ -1,5 +1,5 @@
 import { db, User } from '../db';
-import { buildSalesManagerCodeCandidates } from './managerCodeLib';
+import { buildSalesManagerCodeCandidates, normalizeSalesManagerCode } from './managerCodeLib';
 
 /**
  * کد معرف اختصاصی جذب نماینده برای مدیران فروش (سطح ۲).
@@ -15,7 +15,8 @@ function collectUsedSalesManagerCodes(excludeUserId?: number): Set<string> {
     if (u.referral_code) used.add(u.referral_code.toUpperCase());
     if (u.agent_referral_code) used.add(u.agent_referral_code.toUpperCase());
     if (excludeUserId && u.id === excludeUserId) continue;
-    if (u.sales_manager_code) used.add(u.sales_manager_code.toUpperCase());
+    const smc = normalizeSalesManagerCode(u.sales_manager_code);
+    if (smc) used.add(smc);
   }
   return used;
 }
@@ -32,8 +33,14 @@ export function isActiveSalesManager(user: User | undefined): boolean {
  * تولید و ثبت کد معرف اختصاصی جذب نماینده برای یک مدیر فروش (idempotent).
  */
 export function ensureSalesManagerCode(user: User): string {
-  if (user.sales_manager_code && user.sales_manager_code.trim()) {
-    return user.sales_manager_code.trim().toUpperCase();
+  const existing = normalizeSalesManagerCode(user.sales_manager_code);
+  if (existing) {
+    if (user.sales_manager_code !== existing) {
+      user.sales_manager_code = existing;
+      user.updated_at = new Date().toISOString();
+      db.saveToFile();
+    }
+    return existing;
   }
   const fullName = [user.first_name, user.last_name].filter(Boolean).join(' ') || user.name || '';
   const used = collectUsedSalesManagerCodes(user.id);
@@ -82,12 +89,12 @@ export interface SalesManagerLookupFail { ok: false; status: number; code: strin
  * اعتبارسنجی کد معرف مدیر فروش واردشده در فرم درخواست نمایندگی.
  */
 export function findActiveSalesManagerByCode(rawCode: string, applicantId: number): SalesManagerLookupOk | SalesManagerLookupFail {
-  const code = String(rawCode || '').trim().toUpperCase();
+  const code = normalizeSalesManagerCode(rawCode);
   if (!code) {
     return { ok: false, status: 400, code: 'INVALID_SALES_MANAGER_CODE', error: 'کد معرف مدیر فروش معتبر نیست.' };
   }
   const manager = db.users.find(
-    (u) => !u.deleted_at && String(u.sales_manager_code || '').toUpperCase() === code
+    (u) => !u.deleted_at && normalizeSalesManagerCode(u.sales_manager_code) === code
   );
   if (!manager || !isActiveSalesManager(manager)) {
     return { ok: false, status: 400, code: 'INVALID_SALES_MANAGER_CODE', error: 'کد معرف مدیر فروش معتبر نیست.' };

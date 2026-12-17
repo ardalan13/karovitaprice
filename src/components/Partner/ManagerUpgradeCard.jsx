@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { Lock, Star } from 'lucide-react';
+import { AlertCircle, Lock, Star } from 'lucide-react';
 import { api } from '../../services/api';
 
 const faNum = (n) => {
@@ -73,7 +73,7 @@ const btnDisabled = {
   cursor: 'not-allowed',
 };
 
-export function ManagerUpgradeCard({ progress, openRequest, onSubmitted, className }) {
+export function ManagerUpgradeCard({ progress, openRequest, rejectedRequest, onSubmitted, className }) {
   const [upgrading, setUpgrading] = useState(false);
   const [msg, setMsg] = useState({ type: '', text: '' });
 
@@ -81,6 +81,10 @@ export function ManagerUpgradeCard({ progress, openRequest, onSubmitted, classNa
   const required = progress?.required_for_manager ?? 1;
   const pct = Math.min(100, Math.round((verifiedCount / required) * 100));
   const upgradeEligible = Boolean(progress?.eligible_for_manager_upgrade);
+  const isRejected = Boolean(rejectedRequest && rejectedRequest.status === 'rejected');
+  const rejectionReason = String(
+    rejectedRequest?.rejectionReason || rejectedRequest?.admin_note || rejectedRequest?.rejection_reason || ''
+  ).trim();
 
   const flash = useCallback((type, text) => {
     setMsg({ type, text });
@@ -133,6 +137,29 @@ export function ManagerUpgradeCard({ progress, openRequest, onSubmitted, classNa
           }}
         >
           {msg.text}
+        </div>
+      )}
+      {isRejected && !openRequest && (
+        <div
+          role="alert"
+          style={{
+            ...alertBox,
+            marginTop: 12,
+            marginBottom: 0,
+            background: '#fef2f2',
+            color: '#991b1b',
+            border: '1px solid #fecaca',
+            lineHeight: 1.9,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700 }}>
+            <AlertCircle size={16} aria-hidden="true" />
+            درخواست ارتقای شما رد شد
+          </div>
+          <div style={{ marginTop: 4 }}>
+            <span style={{ fontWeight: 600 }}>دلیل رد درخواست: </span>
+            {rejectionReason || 'دلیل توسط مدیریت اعلام نشده است.'}
+          </div>
         </div>
       )}
       {openRequest ? (
