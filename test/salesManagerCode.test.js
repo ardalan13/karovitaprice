@@ -28,17 +28,26 @@ describe('Sales Manager Invite Code Generation', () => {
     assert.equal(out, out.toUpperCase());
   });
 
-  it('builds candidates: name, name+id, SM+id', () => {
+  it('builds max-5-char candidates from the English name', () => {
     const cands = buildSalesManagerCodeCandidates('علی رضایی', 42);
-    assert.ok(cands.includes('ALIRZAII'));
-    assert.ok(cands.includes('ALIRZAII42'));
-    assert.ok(cands.includes('SM42'));
+    assert.equal(cands[0], 'ALIRZ');
+    assert.ok(cands.includes('ALIR1'));
+    assert.ok(cands.every((c) => c.length >= 3 && c.length <= 5));
+
+    const pourya = buildSalesManagerCodeCandidates('pourya ahmadi', 101);
+    assert.equal(pourya[0], 'POURY');
+    assert.ok(pourya.every((c) => c.length <= 5));
+
+    const persian = buildSalesManagerCodeCandidates('پوریا احمدی', 101);
+    assert.equal(persian[0], 'PVRIA');
+    assert.ok(persian.every((c) => c.length <= 5));
   });
 
   it('falls back to SM+id when name produces too short a code', () => {
     const cands = buildSalesManagerCodeCandidates('aa', 7);
-    assert.ok(!cands.some((c) => c.length >= 3 && !c.startsWith('SM')));
     assert.ok(cands.includes('SM7'));
+    assert.ok(cands.every((c) => c.length >= 3 && c.length <= 5));
+    assert.ok(!cands.some((c) => c.startsWith('AA')));
   });
 
   it('normalizes manager code input: trim, case, separators, Persian/Arabic digits', () => {

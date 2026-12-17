@@ -21,7 +21,7 @@ const STRIP_SET = new Set(
 
 /**
  * تبدیل نام فارسی/عربی به معادل لاتین خلاصه‌شده (فقط A-Z، حداکثر ۱۲ کاراکتر).
- * مثال: «علی رضایی» → ALIREZAEI
+ * مثال: «علی رضایی» → ALIRZAII (و کد نهایی حداکثر ۵ کاراکتر: ALIRZ)
  */
 export function transliterateNameToLatin(input: string): string {
   const raw = String(input || '');
@@ -48,16 +48,34 @@ export function normalizeSalesManagerCode(input?: string | null): string {
     .replace(/[^A-Z0-9]/g, '');
 }
 
+/** حداکثر طول کد معرف مدیر فروش (کاراکتر) */
+export const SALES_MANAGER_CODE_MAX_LENGTH = 5;
+
+/** آیا کد مدیر فروش از نظر شکل معتبر است؟ (۳ تا ۵ کاراکتر لاتین/رقمی) */
+export function isValidSalesManagerCodeShape(input?: string | null): boolean {
+  const code = normalizeSalesManagerCode(input);
+  return /^[A-Z0-9]{3,5}$/.test(code);
+}
+
 /**
  * کدهای کاندید برای یک مدیر فروش — به ترتیب اولویت.
+ * پایه‌ی کد، حداکثر ۵ حرف اول نام انگلیسی مدیر فروش است؛ در صورت تداخل،
+ * پسوند عددی ضمن حفظ سقف ۵ کاراکتر اضافه می‌شود.
  */
 export function buildSalesManagerCodeCandidates(fullName: string, userId: number): string[] {
-  const candidates: string[] = [];
+  const out: string[] = [];
+  const addVariants = (base: string) => {
+    const trimmed = base.slice(0, SALES_MANAGER_CODE_MAX_LENGTH);
+    if (trimmed.length >= 3) out.push(trimmed);
+    for (let n = 1; n <= 99; n++) {
+      const suffix = String(n);
+      const prefix = trimmed.slice(0, SALES_MANAGER_CODE_MAX_LENGTH - suffix.length);
+      if (prefix.length < 2) break;
+      out.push(`${prefix}${suffix}`);
+    }
+  };
   const fromName = transliterateNameToLatin(fullName);
-  if (fromName.length >= 3) {
-    candidates.push(fromName);
-    candidates.push(`${fromName}${userId}`);
-  }
-  candidates.push(`SM${userId}`);
-  return candidates;
+  if (fromName.length >= 3) addVariants(fromName);
+  addVariants(`SM${userId}`);
+  return [...new Set(out)].filter((c) => c.length >= 3 && c.length <= SALES_MANAGER_CODE_MAX_LENGTH);
 }

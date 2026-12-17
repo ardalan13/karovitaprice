@@ -1,10 +1,14 @@
 import { db, User } from '../db';
-import { buildSalesManagerCodeCandidates, normalizeSalesManagerCode } from './managerCodeLib';
+import {
+  buildSalesManagerCodeCandidates,
+  normalizeSalesManagerCode,
+  isValidSalesManagerCodeShape,
+} from './managerCodeLib';
 
 /**
  * کد معرف اختصاصی جذب نماینده برای مدیران فروش (سطح ۲).
  * - کاملاً مجزا از کد همکاری در فروش (referral_code) و کد معرف نمایندگی (agent_referral_code)
- * - از نام لاتین‌شده و خلاصه‌شده مدیر فروش تولید می‌شود (مثلاً «علی رضایی» → ALIREZAEI)
+ * - از نام انگلیسی مدیر فروش تولید می‌شود و حداکثر ۵ کاراکتر است (مثلاً «علی رضایی» → ALIRZ)
  * - در صورت تداخل، پسوند عددی اضافه می‌شود تا یکتا بماند.
  * منطق خالص تولید کد در managerCodeLib.ts است (قابل تست واحد).
  */
@@ -34,7 +38,7 @@ export function isActiveSalesManager(user: User | undefined): boolean {
  */
 export function ensureSalesManagerCode(user: User): string {
   const existing = normalizeSalesManagerCode(user.sales_manager_code);
-  if (existing) {
+  if (existing && isValidSalesManagerCodeShape(existing)) {
     if (user.sales_manager_code !== existing) {
       user.sales_manager_code = existing;
       user.updated_at = new Date().toISOString();
@@ -60,7 +64,12 @@ export function ensureSalesManagerCode(user: User): string {
  */
 export function backfillSalesManagerCodes(): { total: number; assigned: number } {
   const targets = db.users
-    .filter((u) => !u.deleted_at && u.affiliate_role === 'manager' && !u.sales_manager_code)
+    .filter(
+      (u) =>
+        !u.deleted_at &&
+        u.affiliate_role === 'manager' &&
+        !isValidSalesManagerCodeShape(u.sales_manager_code)
+    )
     .sort((a, b) => a.id - b.id);
   if (targets.length === 0) return { total: 0, assigned: 0 };
 
