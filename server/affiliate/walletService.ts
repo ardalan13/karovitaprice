@@ -131,9 +131,26 @@ export function settleCommissionsForSale(
 
     const settings = getCommissionSettings();
     const agent = db.users.find((u) => u.id === sale.agent_id);
-    const manager = agent?.parent_manager_id && agent.parent_manager_id !== agent.id
-      ? db.users.find((u) => u.id === agent.parent_manager_id && !u.deleted_at && u.is_active !== false && u.status !== 'inactive' && (u.affiliate_role === 'manager' || u.role === 'admin'))
-      : undefined;
+    // سهم مدیریت فقط از فروش یک «زیرمجموعه فعال» (نماینده) صادر می‌شود؛ هرگز از فروش
+    // خودِ مدیر یا نماینده‌ی غیرفعال. اگر نماینده مدیر فعال نداشته باشد، این سهم نزد
+    // کارویتا می‌ماند و هیچ تراکنشی برای کسی ثبت نمی‌شود.
+    const agentIsActiveSubAgent =
+      !!agent &&
+      !agent.deleted_at &&
+      agent.affiliate_role === 'agent' &&
+      agent.is_active !== false &&
+      agent.status !== 'inactive';
+    const manager =
+      agent && agentIsActiveSubAgent && agent.parent_manager_id && Number(agent.parent_manager_id) !== Number(agent.id)
+        ? db.users.find(
+            (u) =>
+              Number(u.id) === Number(agent.parent_manager_id) &&
+              !u.deleted_at &&
+              u.is_active !== false &&
+              u.status !== 'inactive' &&
+              (u.affiliate_role === 'manager' || u.role === 'admin'),
+          )
+        : undefined;
     const teamRate = manager ? settings.team_incentive_rate : 0;
     const agentBasisPoints = Math.round((settings.agent_commission_rate + teamRate) * 100);
     const managerBasisPoints = Math.round(settings.manager_commission_rate * 100);
