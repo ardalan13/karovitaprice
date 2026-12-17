@@ -192,13 +192,14 @@ export function AgentRequestForm({ openRequest, rejectedRequest, purchaseCount =
               <FormRow label="شهر" required><input value={reqForm.city} onChange={(e) => setReqForm({ ...reqForm, city: e.target.value })} placeholder="مثلاً: بابل" required /></FormRow>
               <FormRow label="حوزه فعالیت" required><input value={reqForm.activity_field} onChange={(e) => setReqForm({ ...reqForm, activity_field: e.target.value })} placeholder="مثلاً: فروش نرم‌افزار و خدمات IT" required /></FormRow>
               <FormRow label="توضیحات (اختیاری)"><textarea value={reqForm.description} onChange={(e) => setReqForm({ ...reqForm, description: e.target.value })} placeholder="توضیح کوتاه درباره سابقه یا شبکه فروش خود" /></FormRow>
-              <FormRow label="کد معرف مدیر فروش (اختیاری)" hint="اگر با معرفی یکی از مدیران فروش کارویتا اینجا را ثبت می‌کنید، کد اختصاصی او را وارد کنید تا پس از تایید، به تیم همان مدیر متصل شوید.">
+              <FormRow label="کد معرف مدیر فروش (اختیاری)" hint="اگر با معرفی یکی از مدیران فروش کارویتا اینجا را ثبت می‌کنید، کد ۵ کاراکتری اختصاصی او را وارد کنید تا پس از تایید، به تیم همان مدیر متصل شوید.">
                 <input
                   style={{ direction: 'ltr', textAlign: 'left' }}
                   value={reqForm.sales_manager_code}
                   onChange={(e) => onManagerCodeChange(e.target.value.toUpperCase())}
                   onBlur={(e) => checkManagerCode(e.target.value)}
-                  placeholder="مثلاً: ALIREZAEI"
+                  placeholder="مثلاً: ALIRZ"
+                  maxLength={5}
                   autoCapitalize="characters"
                 />
                 {managerCodeState.checking ? (<span style={{ fontSize: 12, color: '#64748b' }}>در حال بررسی کد…</span>) : null}
