@@ -1,0 +1,411 @@
+.fin-report {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  min-width: 0;
+  color: var(--text-body, #1e293b);
+}
+
+.fin-report__heading,
+.fin-report__section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.fin-report__heading h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--text-main, #0f172a);
+}
+
+.fin-report__heading p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--text-muted, #64748b);
+}
+
+.fin-report__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.fin-report :is(button, input, [tabindex]):focus-visible {
+  outline: 2px solid #0870d1;
+  outline-offset: 2px;
+}
+
+/* تب‌بندی سه‌گانه */
+.fin-report__tabs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+  gap: 8px;
+  border-bottom: 1px solid var(--border-color, #e2e8f0);
+  padding-bottom: 10px;
+}
+
+.fin-report__tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border-color, #e2e8f0);
+  background: var(--bg-surface, #fff);
+  color: var(--text-secondary, #475569);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.fin-report__tab.is-active {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1d4ed8;
+}
+
+/* کارت‌ها */
+.fin-report__card,
+.fin-report__stat,
+.fin-report__modal {
+  box-sizing: border-box;
+  background: var(--bg-surface, #fff);
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: 16px;
+}
+
+.fin-report__card {
+  min-width: 0;
+  padding: clamp(14px, 3vw, 24px);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.02);
+}
+
+.fin-report__section-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--text-main, #1e293b);
+}
+
+.fin-report__section-meta {
+  font-size: 12.5px;
+  color: var(--text-muted, #64748b);
+}
+
+.fin-report__balances {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.fin-report__stat {
+  padding: 14px;
+  color: var(--text-muted, #64748b);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.fin-report__stat strong {
+  display: block;
+  margin-top: 4px;
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--text-body, #1e293b);
+}
+
+.fin-report__stat small {
+  font-size: 11.5px;
+  color: var(--text-muted, #64748b);
+}
+
+.fin-report__amount {
+  color: #0870d1;
+  font-weight: 700;
+}
+
+.fin-report__commission {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 14px;
+  font-size: 12.5px;
+  line-height: 1.8;
+  color: var(--text-muted, #64748b);
+}
+
+.fin-report__commission svg {
+  flex-shrink: 0;
+  margin-top: 4px;
+}
+
+.fin-report__alert {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid;
+  border-radius: 8px;
+  padding: 12px 16px;
+  font-size: 13px;
+}
+
+.fin-report__alert svg {
+  flex-shrink: 0;
+}
+
+.fin-report__loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 36px 20px;
+  font-size: 13px;
+  color: var(--text-muted, #64748b);
+}
+
+/* فیلتر تراکنش‌ها */
+.fin-report__filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  color: var(--text-muted, #64748b);
+}
+
+.fin-report__filter {
+  padding: 6px 12px;
+  border-radius: 20px;
+  border: 1px solid var(--border-color, #e2e8f0);
+  background: var(--bg-surface, #fff);
+  color: var(--text-secondary, #475569);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.fin-report__filter.is-active {
+  background: #0870d1;
+  border-color: #0870d1;
+  color: #fff;
+}
+
+/* جدول‌ها */
+.fin-report__table-wrap {
+  margin-top: 16px;
+  overflow-x: auto;
+}
+
+.fin-report__table {
+  width: 100%;
+  min-width: 640px;
+  border-collapse: collapse;
+  text-align: right;
+  font-size: 13px;
+}
+
+.fin-report__table thead tr {
+  background: var(--bg-surface-subtle, #f8fafc);
+  color: var(--text-secondary, #475569);
+  border-bottom: 2px solid var(--border-color, #e2e8f0);
+}
+
+.fin-report__table th {
+  padding: 12px 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.fin-report__table tbody tr {
+  border-bottom: 1px solid var(--border-color, #f1f5f9);
+}
+
+.fin-report__table td {
+  padding: 12px 14px;
+}
+
+.fin-report__date,
+.fin-report__tracking {
+  white-space: nowrap;
+}
+
+.fin-report__tracking {
+  direction: ltr;
+  text-align: right;
+  font-family: monospace;
+  color: var(--text-muted, #64748b);
+}
+
+.fin-report__date {
+  color: var(--text-muted, #64748b);
+}
+
+.fin-report__desc {
+  color: var(--text-secondary, #475569);
+  overflow-wrap: anywhere;
+}
+
+.fin-report__muted {
+  color: var(--text-muted, #64748b);
+}
+
+.fin-report__hold {
+  display: inline-flex;
+  margin-inline-start: 6px;
+  color: #92400e;
+}
+
+.fin-report__details-btn {
+  padding: 5px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border-color, #cbd5e1);
+  background: transparent;
+  color: #0870d1;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* حالت خالی */
+.fin-report__empty {
+  padding: 36px 20px;
+  text-align: center;
+  color: var(--text-muted, #94a3b8);
+}
+
+.fin-report__empty svg {
+  display: block;
+  margin: 0 auto 10px;
+}
+
+.fin-report__empty p {
+  margin: 0;
+  font-size: 13.5px;
+}
+
+/* تسویه */
+.fin-report__payout-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.fin-report__hint {
+  margin: 10px 0 0;
+  font-size: 12px;
+  line-height: 1.8;
+  color: var(--text-muted, #64748b);
+}
+
+/* مودال‌ها */
+.fin-report__overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(15, 23, 42, 0.65);
+}
+
+.fin-report__modal {
+  width: 100%;
+  max-width: 520px;
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  padding: clamp(16px, 4vw, 24px);
+  box-shadow: 0 20px 25px -5px rgba(15, 23, 42, 0.15);
+}
+
+.fin-report__modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.fin-report__modal-head h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--text-main, #1e293b);
+}
+
+.fin-report__modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.fin-report__dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px 16px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.fin-report__dl dt {
+  color: var(--text-muted, #64748b);
+  font-weight: 600;
+}
+
+.fin-report__dl dd {
+  margin: 0;
+  color: var(--text-body, #1e293b);
+  overflow-wrap: anywhere;
+}
+
+/* دارک مود */
+[data-theme="dark"] .fin-report__tab.is-active {
+  background: #132442;
+  border-color: #204b82;
+  color: #85c4ff;
+}
+
+[data-theme="dark"] .fin-report__filter.is-active {
+  background: #178af5;
+  border-color: #178af5;
+  color: #fff;
+}
+
+[data-theme="dark"] .fin-report__card,
+[data-theme="dark"] .fin-report__stat,
+[data-theme="dark"] .fin-report__modal {
+  box-shadow: none;
+}
+
+[data-theme="dark"] .fin-report__heading p {
+  color: #94a3b8;
+}
+
+@media (max-width: 600px) {
+  .fin-report {
+    gap: 14px;
+  }
+
+  .fin-report__actions {
+    width: 100%;
+  }
+
+  .fin-report__table td,
+  .fin-report__table th {
+    padding: 10px 12px;
+  }
+}

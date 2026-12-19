@@ -107,7 +107,12 @@ export function computeCommissionForViewer(
   };
 }
 
-export function getReferralOverviewForUser(viewerId: number): ReferralOverview {
+export interface ReferralOverviewOptions {
+  /** personal: فقط فعالیت شخصی نماینده (بدون نمایندگان زیرمجموعه) */
+  scope?: 'personal' | 'team';
+}
+
+export function getReferralOverviewForUser(viewerId: number, options: ReferralOverviewOptions = {}): ReferralOverview {
   const viewer = db.getUserById(viewerId);
   const role = getEffectiveAffiliateRole(viewer);
   const generated_at = new Date().toISOString();
@@ -309,7 +314,7 @@ export function getReferralOverviewForUser(viewerId: number): ReferralOverview {
   };
 
   let agents: User[] = [viewer];
-  if (role === 'manager') {
+  if (role === 'manager' && options.scope !== 'personal') {
     const team = users
       .filter(
         (u) =>
