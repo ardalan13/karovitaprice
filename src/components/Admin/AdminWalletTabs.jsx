@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { RefreshCw, CheckCircle2, XCircle, Wallet, Settings, Users } from 'lucide-react';
 import { api } from '../../services/api';
 
@@ -6,20 +6,21 @@ const faNum = (n) => Number(n || 0).toLocaleString('fa-IR');
 const faMoney = (n) => `${faNum(n)} تومان`;
 
 const card = {
-  background: '#ffffff',
-  border: '1px solid #e2e8f0',
+  background: 'var(--bg-surface-elevated)',
+  color: 'var(--text-main)',
+  border: '1px solid var(--border-color)',
   borderRadius: 14,
   padding: '18px 20px',
   boxShadow: '0 1px 2px rgba(15,23,42,0.04)',
 };
 const tableStyle = { width: '100%', borderCollapse: 'collapse', fontSize: 13 };
-const th = { textAlign: 'right', padding: '8px 10px', background: '#f8fafc', color: '#475569', fontWeight: 700, borderBottom: '1px solid #e2e8f0', whiteSpace: 'nowrap' };
-const td = { padding: '8px 10px', borderBottom: '1px solid #f1f5f9', color: '#334155' };
-const inputStyle = { width: '100%', border: '1px solid #e2e8f0', borderRadius: 10, padding: '9px 12px', fontSize: 13.5, fontFamily: 'inherit', boxSizing: 'border-box' };
+const th = { textAlign: 'right', padding: '8px 10px', background: 'var(--bg-surface-subtle)', color: 'var(--text-secondary)', fontWeight: 700, borderBottom: '1px solid var(--border-color)', whiteSpace: 'nowrap' };
+const td = { padding: '8px 10px', borderBottom: '1px solid var(--border-color)', color: 'var(--text-body)' };
+const inputStyle = { width: '100%', color: 'var(--text-main)', background: 'var(--bg-surface-elevated)', border: '1px solid var(--border-color)', borderRadius: 10, padding: '9px 12px', fontSize: 13.5, fontFamily: 'inherit', boxSizing: 'border-box' };
 const btnPrimary = { background: '#0284c7', color: '#fff', border: 'none', borderRadius: 10, padding: '8px 16px', fontSize: 13, fontWeight: 700, cursor: 'pointer' };
 const btnSuccess = { ...btnPrimary, background: '#16a34a' };
 const btnDanger = { ...btnPrimary, background: '#dc2626' };
-const btnGhost = { background: 'transparent', color: '#334155', border: '1px solid #e2e8f0', borderRadius: 10, padding: '7px 14px', fontSize: 13, cursor: 'pointer' };
+const btnGhost = { background: 'transparent', color: 'var(--text-body)', border: '1px solid var(--border-color)', borderRadius: 10, padding: '7px 14px', fontSize: 13, cursor: 'pointer' };
 const badgeStyle = { display: 'inline-flex', alignItems: 'center', padding: '4px 10px', borderRadius: 999, fontSize: 12, fontWeight: 700, whiteSpace: 'nowrap' };
 
 const STATUS = {
@@ -33,27 +34,42 @@ const nowJalali = () => {
   return d.toLocaleDateString('fa-IR');
 };
 
-export function AdminPayoutsTab({ onFlash }) {
+export function AdminPayoutsTab({ onFlash, refreshRef }) {
   const [rows, setRows] = useState([]);
   const [filter, setFilter] = useState('pending');
   const [loading, setLoading] = useState(false);
   const [busyId, setBusyId] = useState(null);
   const [reviewModal, setReviewModal] = useState(null);
   const [form, setForm] = useState({ tracking_code: '', admin_note: '' });
+  const requestId = useRef(0);
+  const currentFilter = useRef(filter);
+
+  useLayoutEffect(() => {
+    currentFilter.current = filter;
+    setRows([]);
+    setLoading(true);
+    return () => {
+      currentFilter.current = null;
+      requestId.current += 1;
+    };
+  }, [filter]);
 
   const load = useCallback(async (status) => {
+    if (status !== currentFilter.current) return;
+    const id = ++requestId.current;
     setLoading(true);
     try {
       const q = status && status !== 'all' ? `?status=${status}` : '';
       const res = await api(`/admin/payouts${q}`);
-      setRows(res.payouts || []);
+      if (id === requestId.current) setRows(res.payouts || []);
     } catch (e) {
-      onFlash?.('error', e.message || 'خطا در دریافت درخواست‌های تسویه');
+      if (id === requestId.current) onFlash?.('error', e.message || 'خطا در دریافت درخواست‌های تسویه');
     } finally {
-      setLoading(false);
+      if (id === requestId.current) setLoading(false);
     }
   }, [onFlash]);
 
+  React.useImperativeHandle(refreshRef, () => () => load(filter), [load, filter]);
   useEffect(() => { load(filter); }, [filter, load]);
 
   const openReview = (row) => {
@@ -77,7 +93,7 @@ export function AdminPayoutsTab({ onFlash }) {
       });
       onFlash?.('success', res.message || 'ثبت شد.');
       setReviewModal(null);
-      load(filter);
+      if (currentFilter.current !== null) load(currentFilter.current);
     } catch (e) {
       onFlash?.('error', e.message || 'ثبت بررسی انجام نشد');
     } finally {
@@ -89,8 +105,7 @@ export function AdminPayoutsTab({ onFlash }) {
     <div style={card}>
       <div style={{ display: 'flex', gap: 6, marginBottom: 12, flexWrap: 'wrap', alignItems: 'center' }}>
         {['pending', 'paid', 'rejected', 'all'].map((s) => (
-          <button key={s} onClick={() => setFilter(s)}
-            style={{ border: '1px solid', borderRadius: 999, padding: '6px 14px', fontSize: 12.5, fontWeight: 700, cursor: 'pointer', background: filter === s ? '#0f172a' : '#fff', color: filter === s ? '#fff' : '#334155', borderColor: filter === s ? '#0f172a' : '#e2e8f0' }}>
+          <button key={s} onClick={() => setFilter(s)} className="affiliate-console-pill" data-active={filter === s} aria-pressed={filter === s}>
             {s === 'all' ? 'همه' : STATUS[s].label}
           </button>
         ))}
@@ -98,9 +113,9 @@ export function AdminPayoutsTab({ onFlash }) {
       </div>
 
       {loading ? (
-        <p style={{ color: '#64748b' }}>در حال دریافت…</p>
+        <p style={{ color: 'var(--text-secondary)' }}>در حال دریافت…</p>
       ) : rows.length === 0 ? (
-        <p style={{ color: '#64748b' }}>درخواستی با این وضعیت وجود ندارد.</p>
+        <p style={{ color: 'var(--text-secondary)' }}>درخواستی با این وضعیت وجود ندارد.</p>
       ) : (
         <div style={{ overflowX: 'auto' }}>
           <table style={tableStyle}>
@@ -123,10 +138,10 @@ export function AdminPayoutsTab({ onFlash }) {
                 return (
                   <tr key={r.id}>
                     <td style={td}>{faNum(r.id)}</td>
-                    <td style={td}>{r.user?.full_name || r.user_name || '—'}<div style={{ fontSize: 11.5, color: '#64748b' }} dir="ltr">{r.user?.mobile || r.user_mobile || ''}</div></td>
+                    <td style={td}>{r.user?.full_name || r.user_name || '—'}<div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }} dir="ltr">{r.user?.mobile || r.user_mobile || ''}</div></td>
                     <td style={{ ...td, fontWeight: 700 }}>{faMoney(r.amount)}</td>
                     <td style={{ ...td, direction: 'ltr', textAlign: 'right', fontSize: 12 }}>
-                      {r.iban || '—'}{r.card_number ? <div style={{ color: '#64748b' }}>{r.card_number}</div> : null}
+                      {r.iban || '—'}{r.card_number ? <div style={{ color: 'var(--text-secondary)' }}>{r.card_number}</div> : null}
                     </td>
                     <td style={td}>{r.account_holder_name || '—'}</td>
                     <td style={td}>{r.created_at ? new Date(r.created_at).toLocaleDateString('fa-IR') : '—'}</td>
@@ -136,7 +151,7 @@ export function AdminPayoutsTab({ onFlash }) {
                       {r.status === 'pending' ? (
                         <button style={btnPrimary} onClick={() => openReview(r)}>بررسی</button>
                       ) : (
-                        <span style={{ fontSize: 12, color: '#64748b' }}>{r.admin_note || '—'}</span>
+                        <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{r.admin_note || '—'}</span>
                       )}
                     </td>
                   </tr>
@@ -149,20 +164,20 @@ export function AdminPayoutsTab({ onFlash }) {
 
       {reviewModal && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100 }} onClick={() => setReviewModal(null)}>
-          <div onClick={(e) => e.stopPropagation()} style={{ background: '#fff', borderRadius: 14, padding: 20, maxWidth: 480, width: '90%' }}>
+          <div onClick={(e) => e.stopPropagation()} style={{ background: 'var(--bg-surface-elevated)', borderRadius: 14, padding: 20, maxWidth: 480, width: '90%' }}>
             <h3 style={{ margin: '0 0 10px', fontSize: 16 }}>بررسی درخواست تسویه #{faNum(reviewModal.id)}</h3>
-            <div style={{ fontSize: 13, color: '#475569', marginBottom: 12, lineHeight: 2 }}>
+            <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 12, lineHeight: 2 }}>
               متقاضی: <b>{reviewModal.user?.full_name || reviewModal.user_name || '—'}</b><br />
               مبلغ: <b>{faMoney(reviewModal.amount)}</b><br />
               شبا: <span dir="ltr">{reviewModal.iban}</span><br />
               صاحب حساب: {reviewModal.account_holder_name}
             </div>
             <div style={{ marginBottom: 10 }}>
-              <label style={{ fontSize: 12, color: '#475569' }}>کد رهگیری بانکی (برای پرداخت الزامی)</label>
+              <label style={{ fontSize: 12, color: 'var(--text-secondary)' }}>کد رهگیری بانکی (برای پرداخت الزامی)</label>
               <input style={inputStyle} value={form.tracking_code} onChange={(e) => setForm({ ...form, tracking_code: e.target.value })} dir="ltr" placeholder="واریز بانکی را انجام دهید، سپس کد رهگیری" />
             </div>
             <div style={{ marginBottom: 14 }}>
-              <label style={{ fontSize: 12, color: '#475569' }}>یادداشت ادمین / دلیل رد</label>
+              <label style={{ fontSize: 12, color: 'var(--text-secondary)' }}>یادداشت ادمین / دلیل رد</label>
               <textarea style={{ ...inputStyle, minHeight: 60 }} value={form.admin_note} onChange={(e) => setForm({ ...form, admin_note: e.target.value })} />
             </div>
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
@@ -177,7 +192,7 @@ export function AdminPayoutsTab({ onFlash }) {
   );
 }
 
-export function CommissionSettingsTab({ onFlash }) {
+export function CommissionSettingsTab({ onFlash, refreshRef }) {
   const [settings, setSettings] = useState(null);
   const [form, setForm] = useState({ agent_commission_rate: '', manager_commission_rate: '', team_incentive_rate: 0, min_withdrawal_amount: '' });
   const [loading, setLoading] = useState(false);
@@ -202,6 +217,7 @@ export function CommissionSettingsTab({ onFlash }) {
     }
   }, [onFlash]);
 
+  React.useImperativeHandle(refreshRef, () => load, [load]);
   useEffect(() => { load(); }, [load]);
 
   const save = async (e) => {
@@ -232,33 +248,33 @@ export function CommissionSettingsTab({ onFlash }) {
         <Settings size={20} color="#0284c7" />
         <h3 style={{ margin: 0, fontSize: 15 }}>تنظیمات نرخ پورسانت و برداشت</h3>
       </div>
-      {loading ? <p style={{ color: '#64748b' }}>در حال دریافت…</p> : (
+      {loading ? <p style={{ color: 'var(--text-secondary)' }}>در حال دریافت…</p> : (
         <form onSubmit={save} style={{ display: 'grid', gap: 12, maxWidth: 420 }}>
           <div>
-            <label style={{ fontSize: 12.5, color: '#475569', display: 'block', marginBottom: 4 }}>درصد پورسانت نماینده ساده (٪)</label>
+            <label style={{ fontSize: 12.5, color: 'var(--text-secondary)', display: 'block', marginBottom: 4 }}>درصد پورسانت نماینده ساده (٪)</label>
             <input type="number" step="0.01" min="0" max="100" style={inputStyle} value={form.agent_commission_rate} onChange={(e) => setForm({ ...form, agent_commission_rate: e.target.value })} required />
           </div>
           <div>
-            <label style={{ fontSize: 12.5, color: '#475569', display: 'block', marginBottom: 4 }}>درصد پورسانت مدیر فروش از فروش زیرمجموعه (٪)</label>
+            <label style={{ fontSize: 12.5, color: 'var(--text-secondary)', display: 'block', marginBottom: 4 }}>درصد پورسانت مدیر فروش از فروش زیرمجموعه (٪)</label>
             <input type="number" step="0.01" min="0" max="100" style={inputStyle} value={form.manager_commission_rate} onChange={(e) => setForm({ ...form, manager_commission_rate: e.target.value })} required />
           </div>
           <div>
-            <label style={{ fontSize: 12.5, color: '#475569', display: 'block', marginBottom: 4 }}>پاداش تیمی افزوده به پورسانت نماینده زیرمجموعه (٪)</label>
+            <label style={{ fontSize: 12.5, color: 'var(--text-secondary)', display: 'block', marginBottom: 4 }}>پاداش تیمی افزوده به پورسانت نماینده زیرمجموعه (٪)</label>
             <input type="number" step="0.01" min="0" max="100" style={inputStyle} value={form.team_incentive_rate} onChange={(e) => setForm({ ...form, team_incentive_rate: e.target.value })} required />
           </div>
           <div>
-            <label style={{ fontSize: 12.5, color: '#475569', display: 'block', marginBottom: 4 }}>حداقل مبلغ درخواست تسویه (تومان)</label>
+            <label style={{ fontSize: 12.5, color: 'var(--text-secondary)', display: 'block', marginBottom: 4 }}>حداقل مبلغ درخواست تسویه (تومان)</label>
             <input type="number" min="0" style={inputStyle} value={form.min_withdrawal_amount} onChange={(e) => setForm({ ...form, min_withdrawal_amount: e.target.value })} required />
           </div>
           <button type="submit" style={btnPrimary} disabled={saving}>{saving ? 'در حال ذخیره…' : 'ذخیره تنظیمات'}</button>
-          {settings?.updated_at ? <div style={{ fontSize: 12, color: '#64748b' }}>آخرین بروزرسانی: {new Date(settings.updated_at).toLocaleString('fa-IR')}</div> : null}
+          {settings?.updated_at ? <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>آخرین بروزرسانی: {new Date(settings.updated_at).toLocaleString('fa-IR')}</div> : null}
         </form>
       )}
     </div>
   );
 }
 
-export function AssignManagerTab({ onFlash }) {
+export function AssignManagerTab({ onFlash, refreshRef }) {
   const [rows, setRows] = useState([]);
   const [managers, setManagers] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -280,6 +296,7 @@ export function AssignManagerTab({ onFlash }) {
     }
   }, [onFlash]);
 
+  React.useImperativeHandle(refreshRef, () => load, [load]);
   useEffect(() => { load(); }, [load]);
 
   const assign = async (agentId, managerId) => {
@@ -304,7 +321,7 @@ export function AssignManagerTab({ onFlash }) {
         <Users size={20} color="#0284c7" />
         <h3 style={{ margin: 0, fontSize: 15 }}>تخصیص مدیر فروش بالاسری به نمایندگان</h3>
       </div>
-      {loading ? <p style={{ color: '#64748b' }}>در حال دریافت…</p> : rows.length === 0 ? <p style={{ color: '#64748b' }}>نماینده‌ای یافت نشد.</p> : (
+      {loading ? <p style={{ color: 'var(--text-secondary)' }}>در حال دریافت…</p> : rows.length === 0 ? <p style={{ color: 'var(--text-secondary)' }}>نماینده‌ای یافت نشد.</p> : (
         <div style={{ overflowX: 'auto' }}>
           <table style={tableStyle}>
             <thead><tr><th style={th}>نماینده</th><th style={th}>موبایل</th><th style={th}>نقش</th><th style={th}>مدیر فروش بالاسری</th></tr></thead>
@@ -326,7 +343,7 @@ export function AssignManagerTab({ onFlash }) {
                         <option key={m.id} value={m.id}>{m.full_name || `مدیر #${m.id}`}</option>
                       ))}
                     </select>
-                    {savingId === r.id ? <span style={{ fontSize: 12, color: '#64748b', marginRight: 8 }}>در حال ذخیره…</span> : null}
+                    {savingId === r.id ? <span style={{ fontSize: 12, color: 'var(--text-secondary)', marginRight: 8 }}>در حال ذخیره…</span> : null}
                   </td>
                 </tr>
               ))}

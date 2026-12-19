@@ -2443,7 +2443,7 @@ function Admin({ initialTab }) {
 
   return (
     <Shell admin tab={tab} setTab={setTab} name={isSupport ? 'کارشناس پشتیبانی' : 'مدیر سیستم'} role={isSupport ? 'support' : 'admin'}>
-      {tab !== 'tickets' && tab !== 'audit' && tab !== 'push' && tab !== 'errors' && tab !== 'gateways' && tab !== 'subscriptions' && (
+      {tab !== 'tickets' && tab !== 'audit' && tab !== 'push' && tab !== 'errors' && tab !== 'gateways' && tab !== 'subscriptions' && tab !== 'affiliate' && (
         <div className="page-head">
           <div>
             <h1>{adminTitle(tab)}</h1>

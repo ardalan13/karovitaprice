@@ -5361,6 +5361,500 @@ button:disabled {
   animation: spin 0.85s linear infinite;
 }
 
+.affiliate-console {
+  font-family: Vazirmatn, sans-serif;
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: #0f172a;
+}
+
+.affiliate-console-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+
+.affiliate-console-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 4px;
+  font-size: 20px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.affiliate-console-subtitle {
+  margin: 0;
+  font-size: 13px;
+  color: #64748b;
+}
+
+.affiliate-console-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.affiliate-stat {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.affiliate-stat-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: #64748b;
+}
+
+.affiliate-stat-value {
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.affiliate-console-msg-slot:empty {
+  display: none;
+}
+
+.affiliate-console-alert {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-size: 13.5px;
+  font-weight: 600;
+  margin: 0 0 14px;
+}
+
+.affiliate-console-alert[data-type='success'] {
+  background: #f0fdf4;
+  color: #166534;
+  border: 1px solid #bbf7d0;
+}
+
+.affiliate-console-alert[data-type='error'] {
+  background: #fef2f2;
+  color: #991b1b;
+  border: 1px solid #fecaca;
+}
+
+.affiliate-console-tabs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.affiliate-console-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #334155;
+  border-radius: 999px;
+  padding: 8px 14px;
+  font-size: 12.5px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.affiliate-console-tab:hover {
+  background: #f1f5f9;
+}
+
+.affiliate-console :is(button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+.affiliate-console-tab[aria-selected='true'] {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+  color: #ffffff;
+}
+
+.affiliate-console-count {
+  background: rgba(255, 255, 255, 0.2);
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+.affiliate-console-tab[aria-selected='false'] .affiliate-console-count {
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.affiliate-console-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 16px 18px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  margin-bottom: 14px;
+}
+
+.affiliate-console-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.affiliate-console-pill {
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #334155;
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 12.5px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.affiliate-console-pill:hover {
+  background: #f1f5f9;
+}
+
+.affiliate-console-pill[data-active='true'] {
+  background: #0f172a;
+  border-color: #0f172a;
+  color: #ffffff;
+}
+
+.affiliate-scroll {
+  overflow-x: auto;
+  border-radius: 10px;
+}
+
+.affiliate-scroll table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.affiliate-scroll th {
+  text-align: right;
+  padding: 8px 10px;
+  background: #f8fafc;
+  color: #475569;
+  font-weight: 700;
+  border-bottom: 1px solid #e2e8f0;
+  white-space: nowrap;
+}
+
+.affiliate-scroll td {
+  padding: 8px 10px;
+  border-bottom: 1px solid #f1f5f9;
+  color: #334155;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.affiliate-console tbody tr:hover {
+  background: #f8fafc;
+}
+
+.affiliate-console-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 32px 16px;
+  text-align: center;
+  color: #64748b;
+  font-size: 13.5px;
+}
+
+.affiliate-console-hint {
+  font-size: 12.5px;
+  color: #64748b;
+  line-height: 1.8;
+  margin: 0;
+}
+
+.affiliate-console-field {
+  display: block;
+  font-size: 13px;
+  color: var(--text-body);
+  margin-bottom: 10px;
+}
+
+.affiliate-console-field > span {
+  display: block;
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+
+.affiliate-console input,
+.affiliate-console select,
+.affiliate-console textarea {
+  width: 100%;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 9px 12px;
+  font-size: 13.5px;
+  font-family: inherit;
+  box-sizing: border-box;
+  background: #ffffff;
+  color: #0f172a;
+}
+
+.affiliate-console input[type='checkbox'] {
+  width: auto;
+}
+
+.affiliate-console-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+  flex-wrap: wrap;
+}
+
+.affiliate-console-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #0284c7;
+  color: #ffffff;
+  border: none;
+  border-radius: 10px;
+  padding: 8px 16px;
+  font-size: 13px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease;
+}
+
+.affiliate-console-btn:hover {
+  background: #0369a1;
+}
+
+.affiliate-console-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.affiliate-console-btn[data-variant='danger'] {
+  background: #dc2626;
+}
+
+.affiliate-console-btn[data-variant='danger']:hover {
+  background: #b91c1c;
+}
+
+.affiliate-console-dialog {
+  border: none;
+  border-radius: 14px;
+  padding: 20px 22px;
+  width: min(calc(100% - 24px), 440px);
+  max-height: calc(100% - 24px);
+  box-sizing: border-box;
+  box-shadow: 0 10px 40px rgba(15, 23, 42, 0.25);
+  direction: rtl;
+  font-family: inherit;
+}
+
+.affiliate-console-dialog::backdrop {
+  background: rgba(15, 23, 42, 0.45);
+}
+
+.affiliate-console-dialog h2 {
+  margin: 0 0 12px;
+  font-size: 15px;
+  font-weight: 700;
+  color: #991b1b;
+}
+
+.affiliate-console-dialog select,
+.affiliate-console-dialog textarea {
+  margin-bottom: 4px;
+}
+
+.affiliate-request-card {
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 14px 16px;
+  background: #fafafa;
+  margin-bottom: 12px;
+}
+
+.affiliate-request-summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.affiliate-request-actions {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+
+.affiliate-request-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: none;
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .affiliate-console .spin-animate {
+    animation: none;
+  }
+}
+
+[data-theme="dark"] .affiliate-console {
+  color: var(--text-main);
+}
+
+[data-theme="dark"] .affiliate-console-title {
+  color: var(--text-main);
+}
+
+[data-theme="dark"] .affiliate-console-subtitle,
+[data-theme="dark"] .affiliate-stat-label,
+[data-theme="dark"] .affiliate-console-hint,
+[data-theme="dark"] .affiliate-console-empty {
+  color: var(--text-muted);
+}
+
+[data-theme="dark"] .affiliate-stat,
+[data-theme="dark"] .affiliate-console-card,
+[data-theme="dark"] .affiliate-console-dialog {
+  background: var(--bg-surface-elevated);
+  border-color: var(--border-color);
+}
+
+[data-theme="dark"] .affiliate-console-tab,
+[data-theme="dark"] .affiliate-console-pill {
+  background: var(--bg-surface);
+  border-color: var(--border-color);
+  color: var(--text-body);
+}
+
+[data-theme="dark"] .affiliate-console-tab:hover,
+[data-theme="dark"] .affiliate-console-pill:hover {
+  background: var(--bg-surface-subtle);
+}
+
+[data-theme="dark"] .affiliate-console-tab[aria-selected='true'] {
+  background: var(--blue-600);
+  border-color: var(--blue-600);
+  color: #ffffff;
+}
+
+[data-theme="dark"] .affiliate-console-pill[data-active='true'] {
+  background: var(--navy);
+  border-color: var(--navy);
+  color: #0b1326;
+}
+
+[data-theme="dark"] .affiliate-console-tab[aria-selected='false'] .affiliate-console-count {
+  background: var(--bg-surface-subtle);
+  color: var(--text-secondary);
+}
+
+[data-theme="dark"] .affiliate-scroll th {
+  background: var(--bg-surface-subtle);
+  color: var(--text-secondary);
+  border-bottom-color: var(--border-color);
+}
+
+[data-theme="dark"] .affiliate-scroll td {
+  border-bottom-color: var(--border-color);
+  color: var(--text-body);
+}
+
+[data-theme="dark"] .affiliate-console tbody tr:hover {
+  background: var(--bg-surface-subtle);
+}
+
+[data-theme="dark"] .affiliate-console input,
+[data-theme="dark"] .affiliate-console select,
+[data-theme="dark"] .affiliate-console textarea {
+  background: var(--bg-input);
+  border-color: var(--border-color);
+  color: var(--text-main);
+}
+
+[data-theme="dark"] .affiliate-request-card {
+  background: var(--bg-surface-subtle);
+  border-color: var(--border-color);
+}
+
+[data-theme="dark"] .affiliate-request-summary > div > div:first-child,
+[data-theme="dark"] .affiliate-request-actions ~ div,
+[data-theme="dark"] .affiliate-console-dialog h2 {
+  color: var(--text-main);
+}
+
+[data-theme="dark"] .affiliate-console-alert[data-type='success'] {
+  background: rgba(25, 169, 116, 0.14);
+  border-color: rgba(25, 169, 116, 0.35);
+  color: #4ade80;
+}
+
+[data-theme="dark"] .affiliate-console-alert[data-type='error'] {
+  background: rgba(220, 38, 38, 0.14);
+  border-color: rgba(220, 38, 38, 0.35);
+  color: #fca5a5;
+}
+
+[data-theme="dark"] .affiliate-console-dialog::backdrop {
+  background: rgba(2, 6, 23, 0.65);
+}
+
+@media (max-width: 640px) {
+  .affiliate-console-card,
+  .affiliate-stat {
+    padding: 12px;
+  }
+
+  .affiliate-console-tab,
+  .affiliate-console-pill {
+    padding: 7px 12px;
+  }
+
+  .affiliate-console-actions .affiliate-console-btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+}
+
 /* ========================================================= */
 /* THEME TOGGLE BUTTON COMPONENT                             */
 /* ========================================================= */
