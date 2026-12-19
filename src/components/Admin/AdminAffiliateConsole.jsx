@@ -1,15 +1,14 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useId, useLayoutEffect } from 'react';
 import {
   RefreshCw,
   CheckCircle2,
-  XCircle,
   Clock,
   Users,
   ShoppingBag,
   Star,
   Crown,
   Plug,
-  Copy,
+  Search,
   FileUp,
   UserPlus,
   AlertCircle,
@@ -48,12 +47,6 @@ const TYPE_LABELS = {
   UPGRADE_TO_MANAGER: 'درخواست ارتقا به مدیر فروش',
 };
 
-const REQ_STATUS_BADGES = {
-  pending: { label: 'در انتظار بررسی', bg: '#fef9c3', color: '#854d0e' },
-  approved: { label: 'تایید شده', bg: '#dcfce7', color: '#166534' },
-  rejected: { label: 'رد شده', bg: '#fee2e2', color: '#991b1b' },
-};
-
 const SALE_STATUS_BADGES = {
   pending: { label: 'در انتظار تایید', bg: '#fef9c3', color: '#854d0e' },
   verified: { label: 'خرید واقعی تایید شد', bg: '#dcfce7', color: '#166534' },
@@ -83,17 +76,15 @@ const emptyManualSale = {
 
 const emptyCsv = { csv_text: '', auto_verify: true };
 
-/**
- * کارتابل مدیریت ماژول نمایندگی کارویتا (Admin Affiliate Console)
- * تب ۱: درخواست‌های نمایندگی | تب ۲: تایید خریدهای واقعی | تب ۳: ارتقا به مدیر فروش
- * تب ۴: ابزارها (ثبت دستی + CSV) | تب ۵: پل Odoo API
- */
 export function AdminAffiliateConsole() {
   const [tab, setTab] = useState('requests');
   const [stats, setStats] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [requestsLoading, setRequestsLoading] = useState(true);
+  const [referralsLoading, setReferralsLoading] = useState(true);
   const [msg, setMsg] = useState({ type: '', text: '' });
 
+  const walletRefresh = useRef(null);
+  const requestsRevision = useRef(0);
   const [requests, setRequests] = useState([]);
   const [referrals, setReferrals] = useState([]);
   const [refStatusFilter, setRefStatusFilter] = useState('pending');
@@ -123,10 +114,14 @@ export function AdminAffiliateConsole() {
   });
   const [odooTesting, setOdooTesting] = useState(false);
 
-  const flash = (type, text) => {
+  const flashTimer = useRef(null);
+  const referralRequest = useRef(0);
+  const flash = useCallback((type, text) => {
+    clearTimeout(flashTimer.current);
     setMsg({ type, text });
-    if (text) setTimeout(() => setMsg({ type: '', text: '' }), 6000);
-  };
+    if (text) flashTimer.current = setTimeout(() => setMsg({ type: '', text: '' }), 6000);
+  }, []);
+  useEffect(() => () => clearTimeout(flashTimer.current), []);
 
   const loadStats = useCallback(async () => {
     try {
@@ -135,12 +130,13 @@ export function AdminAffiliateConsole() {
     } catch (err) {
       flash('error', err?.message || 'دریافت آمار انجام نشد.');
     }
-  }, []);
+  }, [flash]);
 
   const loadDirectory = useCallback(async (overrides = {}) => {
     const role = overrides.role !== undefined ? overrides.role : dirRoleFilter;
     const outcome = overrides.outcome !== undefined ? overrides.outcome : dirOutcomeFilter;
     const search = overrides.search !== undefined ? overrides.search : dirSearch;
+    const id = ++directoryRequest.current;
     setDirLoading(true);
     setDirError('');
     try {
@@ -150,44 +146,66 @@ export function AdminAffiliateConsole() {
       if (search) params.set('search', search);
       const qs = params.toString();
       const res = await api(`/admin/affiliates/directory${qs ? `?${qs}` : ''}`);
+      if (id !== directoryRequest.current) return;
       setDirectoryRows(Array.isArray(res?.rows) ? res.rows : []);
       setDirectorySummary(res?.summary || null);
     } catch (err) {
+      if (id !== directoryRequest.current) return;
       setDirError(err?.message || 'دریافت فهرست نمایندگان انجام نشد.');
       setDirectoryRows([]);
+      setDirectorySummary(null);
     } finally {
-      setDirLoading(false);
+      if (id === directoryRequest.current) setDirLoading(false);
     }
   }, [dirRoleFilter, dirOutcomeFilter, dirSearch]);
 
   const loadRequests = useCallback(async () => {
-    setLoading(true);
+    const revision = ++requestsRevision.current;
+    setRequestsLoading(true);
+    setRequestError('');
     try {
       const r = await api('/admin/requests?status=pending');
-      setRequests(r.requests || []);
-      setErrorNone();
+      if (revision === requestsRevision.current) setRequests(r.requests || []);
     } catch (err) {
-      flash('error', err?.message || 'دریافت درخواست‌ها انجام نشد.');
+      if (revision === requestsRevision.current) setRequestError(err?.message || 'دریافت درخواست‌ها انجام نشد.');
     } finally {
-      setLoading(false);
+      if (revision === requestsRevision.current) setRequestsLoading(false);
     }
   }, []);
 
-  const loadReferrals = useCallback(async (status = refStatusFilter) => {
-    setLoading(true);
+  const loadReferrals = useCallback(async (status) => {
+    const requestId = ++referralRequest.current;
+    setReferralsLoading(true);
+    setSalesError('');
     try {
       const r = await api(`/admin/referrals?status=${encodeURIComponent(status)}`);
-      setReferrals(r.referrals || []);
-      setErrorNone();
+      if (requestId === referralRequest.current) setReferrals(r.referrals || []);
     } catch (err) {
-      flash('error', err?.message || 'دریافت رکوردهای فروش انجام نشد.');
+      if (requestId === referralRequest.current) setSalesError(err?.message || 'دریافت رکوردهای فروش انجام نشد.');
     } finally {
-      setLoading(false);
+      if (requestId === referralRequest.current) setReferralsLoading(false);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [refStatusFilter]);
+  }, []);
 
-  function setErrorNone() {}
+  const [refreshing, setRefreshing] = useState(false);
+  const [salesRevision, setSalesRevision] = useState(0);
+  const [salesError, setSalesError] = useState('');
+  const [requestError, setRequestError] = useState('');
+  const directoryRequest = useRef(0);
+  const [rejectError, setRejectError] = useState('');
+  const dialog = useRef(null);
+  const titleId = useId();
+  useLayoutEffect(() => {
+    if (!rejectModal.id) return;
+    const node = dialog.current;
+    node.showModal();
+    return () => node.close();
+  }, [rejectModal.id]);
+
+  const walletFlash = useCallback((type, text) => {
+    flash(type, text);
+    if (type === 'success') loadStats();
+  }, [flash, loadStats]);
 
   const loadOdoo = useCallback(async () => {
     try {
@@ -210,7 +228,6 @@ export function AdminAffiliateConsole() {
       const res = await api('/admin/rejection-reasons');
       setRejectionReasons(res.reasons || []);
     } catch {
-      // اگر اندپوینت در دسترس نبود، لیست خالی می‌ماند و مدیر می‌تواند دلیل دستی تایپ کند.
       setRejectionReasons([]);
     }
   }, []);
@@ -218,10 +235,28 @@ export function AdminAffiliateConsole() {
   useEffect(() => {
     loadStats();
     loadRequests();
-    loadReferrals('pending');
     loadOdoo();
     loadRejectionReasons();
-  }, [loadStats, loadRequests, loadReferrals, loadOdoo, loadRejectionReasons]);
+  }, [loadStats, loadRequests, loadOdoo, loadRejectionReasons]);
+
+  useEffect(() => {
+    loadReferrals(refStatusFilter);
+  }, [loadReferrals, refStatusFilter, salesRevision]);
+
+  const refresh = async () => {
+    setRefreshing(true);
+    try {
+      const tasks = [loadStats()];
+      if (tab === 'requests' || tab === 'upgrades') tasks.push(loadRequests());
+      if (tab === 'sales') tasks.push(loadReferrals(refStatusFilter));
+      if (tab === 'directory') tasks.push(loadDirectory());
+      if (tab === 'odoo') tasks.push(loadOdoo());
+      if (walletRefresh.current) tasks.push(walletRefresh.current());
+      await Promise.all(tasks);
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   const reviewRequest = async (id, decision, note = '') => {
     try {
@@ -248,7 +283,8 @@ export function AdminAffiliateConsole() {
           ? `${res.message} (مجموع مشتریان تاییدشده نماینده: ${faNum(res.agent_verified_customers_count)})`
           : res.message
       );
-      await Promise.all([loadStats(), loadReferrals()]);
+      setSalesRevision(v => v + 1);
+      await loadStats();
     } catch (err) {
       flash('error', err?.message || 'بررسی خرید انجام نشد.');
     }
@@ -268,7 +304,8 @@ export function AdminAffiliateConsole() {
       });
       flash('success', res.message || 'ثبت دستی انجام شد.');
       setManualSale(emptyManualSale);
-      await Promise.all([loadStats(), loadReferrals()]);
+      setSalesRevision(v => v + 1);
+      await loadStats();
     } catch (err) {
       flash('error', err?.message || 'ثبت دستی انجام نشد.');
     }
@@ -286,7 +323,8 @@ export function AdminAffiliateConsole() {
         flash('error', `${res.failed_count} ردیف خطا داشت؛ اولین خطا: ${res.errors[0].error}`);
       }
       setCsvForm(emptyCsv);
-      await Promise.all([loadStats(), loadReferrals()]);
+      setSalesRevision(v => v + 1);
+      await loadStats();
     } catch (err) {
       flash('error', err?.message || 'ایمپورت CSV انجام نشد.');
     }
@@ -325,19 +363,27 @@ export function AdminAffiliateConsole() {
     }
   };
 
-  const openReject = (kind, id) => setRejectModal({ kind, id, note: '', reasonCode: '' });
+  const closeReject = () => {
+    dialog.current?.close();
+    setRejectModal({ kind: '', id: null, note: '', reasonCode: '' });
+  };
+  const openReject = (kind, id) => {
+    setRejectError('');
+    setRejectModal({ kind, id, note: '', reasonCode: '' });
+  };
 
-  const confirmReject = async () => {
+  const confirmReject = async (event) => {
+    event.preventDefault();
     const { kind, id, note, reasonCode } = rejectModal;
     const selected = rejectionReasons.find((r) => r.code === reasonCode);
     const finalNote = reasonCode && reasonCode !== '__custom__'
       ? (selected ? selected.label : note.trim())
       : note.trim();
     if (!finalNote) {
-      flash('error', 'انتخاب دلیل رد یا درج دلیل الزامی است.');
+      setRejectError('انتخاب دلیل رد یا درج دلیل الزامی است.');
       return;
     }
-    setRejectModal({ kind: '', id: null, note: '', reasonCode: '' });
+    closeReject();
     if (kind === 'request') await reviewRequest(id, 'rejected', finalNote);
     else if (kind === 'sale') await verifySale(id, 'rejected', finalNote);
   };
@@ -346,32 +392,35 @@ export function AdminAffiliateConsole() {
   const pendingManagerRequests = requests.filter((r) => r.request_type === 'UPGRADE_TO_MANAGER');
 
   const tabs = [
-    { key: 'requests', label: `درخواست‌های نمایندگی (${faNum(pendingAgentRequests.length)})`, icon: UserPlus },
-    { key: 'sales', label: `تایید خریدهای واقعی (${faNum(referrals.filter((r) => r.verification_status === 'pending').length)})`, icon: ShoppingBag },
-    { key: 'upgrades', label: `ارتقا به مدیر فروش (${faNum(pendingManagerRequests.length)})`, icon: Crown },
+    { key: 'requests', label: 'درخواست‌های نمایندگی', count: stats?.pending_agent_requests ?? pendingAgentRequests.length, icon: UserPlus },
+    { key: 'sales', label: 'تایید خریدهای واقعی', count: stats?.pending_sales_verification ?? 0, icon: ShoppingBag },
+    { key: 'upgrades', label: 'ارتقا به مدیر فروش', count: stats?.pending_manager_requests ?? pendingManagerRequests.length, icon: Crown },
     { key: 'directory', label: 'دایرکتوری نمایندگان', icon: Users },
     { key: 'tools', label: 'ثبت دستی و CSV', icon: FileUp },
     { key: 'odoo', label: 'پل Odoo API', icon: Plug },
-    { key: 'payouts', label: `تسویه حساب‌ها (${faNum((stats && stats.pending_payouts_count) || 0)})`, icon: Wallet },
+    { key: 'payouts', label: 'تسویه حساب‌ها', count: stats?.pending_payouts_count ?? 0, icon: Wallet },
     { key: 'commission', label: 'تنظیمات پورسانت', icon: Settings },
     { key: 'assign', label: 'مدیر فروش نمایندگان', icon: GitBranch },
   ];
 
   return (
-    <div style={{ padding: '20px', maxWidth: 1100, margin: '0 auto' }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14, flexWrap: 'wrap', gap: 10 }}>
+    <div className="affiliate-console" dir="rtl" lang="fa">
+      <header className="affiliate-console-header">
         <div>
-          <div style={{ fontSize: 18, fontWeight: 700, color: '#1e293b' }}>کارتابل مدیریت نمایندگی کارویتا</div>
-          <div style={{ fontSize: 13, color: '#64748b', marginTop: 2 }}>بررسی درخواست‌ها، تایید خریدهای واقعی و ارتقای سطوح</div>
+          <h1 className="affiliate-console-title">
+            <Crown size={22} color="#2563eb" aria-hidden="true" />
+            کارتابل مدیریت نمایندگی کارویتا
+          </h1>
+          <p className="affiliate-console-subtitle">بررسی درخواست‌ها، تایید خریدهای واقعی و ارتقای سطوح نمایندگان و مدیران فروش</p>
         </div>
-        <button style={btnGhost} onClick={() => { loadStats(); tab === 'requests' ? loadRequests() : tab === 'sales' ? loadReferrals() : tab === 'odoo' ? loadOdoo() : null; }}>
-          <RefreshCw size={14} /> بروزرسانی
+        <button type="button" className="affiliate-console-btn" onClick={refresh} disabled={refreshing} aria-busy={refreshing}>
+          <RefreshCw size={15} className={refreshing ? 'spin-animate' : ''} aria-hidden="true" />
+          {refreshing ? 'در حال بروزرسانی…' : 'بروزرسانی'}
         </button>
-      </div>
+      </header>
 
-      {/* کارت‌های آمار */}
       {stats && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, marginBottom: 16 }}>
+        <div className="affiliate-console-stats">
           <StatCard icon={Users} label="کاربران عادی" value={stats.users_count} color="#0284c7" />
           <StatCard icon={Clock} label="در انتظار تایید نمایندگی" value={stats.pending_agents_count} color="#b45309" />
           <StatCard icon={Star} label="نمایندگان (سطح ۱)" value={stats.agents_count} color="#16a34a" />
@@ -381,73 +430,93 @@ export function AdminAffiliateConsole() {
         </div>
       )}
 
-      {msg.text && (
-        <div style={{ ...alertBox, background: msg.type === 'success' ? '#f0fdf4' : '#fef2f2', color: msg.type === 'success' ? '#166534' : '#991b1b', border: `1px solid ${msg.type === 'success' ? '#bbf7d0' : '#fecaca'}` }}>
-          {msg.text}
-        </div>
-      )}
+      <div className="affiliate-console-msg-slot" aria-live="polite">
+        {msg.text && (
+          <div role={msg.type === 'error' ? 'alert' : 'status'} className="affiliate-console-alert" data-type={msg.type}>
+            {msg.type === 'error' ? <AlertCircle size={16} aria-hidden="true" /> : <CheckCircle2 size={16} aria-hidden="true" />}
+            <span>{msg.text}</span>
+          </div>
+        )}
+      </div>
 
-      {/* تب‌ها */}
-      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 14 }}>
+      <div className="affiliate-console-tabs" role="tablist" aria-label="بخش‌های کارتابل نمایندگی">
         {tabs.map((t) => {
           const Icon = t.icon;
           const active = tab === t.key;
           return (
             <button
               key={t.key}
+              type="button"
+              role="tab"
+              id={`affiliate-tab-${t.key}`}
+              aria-selected={active}
+              aria-controls={titleId}
+              tabIndex={active ? 0 : -1}
+              onKeyDown={(event) => {
+                const index = tabs.indexOf(t);
+                const next = { ArrowLeft: index + 1, ArrowRight: index - 1, Home: 0, End: tabs.length - 1 }[event.key];
+                if (next === undefined) return;
+                event.preventDefault();
+                const target = event.currentTarget.parentElement.children[(next + tabs.length) % tabs.length];
+                target.focus();
+                target.click();
+              }}
+              className="affiliate-console-tab"
+              data-active={active}
               onClick={() => {
                 setTab(t.key);
-                if (t.key === 'requests') loadRequests();
-                if (t.key === 'sales') loadReferrals();
-                if (t.key === 'upgrades') loadRequests();
+                loadStats();
+                if (['requests', 'upgrades'].includes(t.key)) loadRequests();
                 if (t.key === 'directory') loadDirectory();
+                if (t.key === 'sales') setSalesRevision(v => v + 1);
                 if (t.key === 'odoo') loadOdoo();
               }}
-              style={{
-                ...tabBtn,
-                background: active ? '#0284c7' : '#ffffff',
-                color: active ? '#ffffff' : '#334155',
-                borderColor: active ? '#0284c7' : '#e2e8f0',
-              }}
             >
-              <Icon size={14} style={{ verticalAlign: 'middle', marginLeft: 6 }} />
-              {t.label}
+              <Icon size={15} aria-hidden="true" />
+              <span>{t.label}</span>
+              {t.count !== undefined ? <span className="affiliate-console-count">{faNum(t.count)}</span> : null}
             </button>
           );
         })}
       </div>
 
-      {loading && <div style={{ textAlign: 'center', color: '#64748b', padding: 20 }}>در حال بارگذاری…</div>}
-
-      {/* تب ۱: درخواست‌های نمایندگی */}
+      <section id={titleId} role="tabpanel" aria-labelledby={`affiliate-tab-${tab}`} tabIndex={0}>
       {tab === 'requests' && (
-        <div style={card}>
-          {pendingAgentRequests.length === 0 && !loading ? (
-            <Empty text="درخواست نمایندگی در انتظار بررسی وجود ندارد." />
+        <div className="affiliate-console-card">
+          {requestError ? <LoadError text={requestError} onRetry={loadRequests} /> : requestsLoading && requests.length === 0 ? (
+            <LoadState text="در حال دریافت درخواست‌ها…" />
+          ) : pendingAgentRequests.length === 0 ? (
+            <Empty icon={CheckCircle2} text="درخواست نمایندگی در انتظار بررسی وجود ندارد." />
           ) : (
             pendingAgentRequests.map((r) => <RequestCard key={r.id} r={r} onApprove={() => reviewRequest(r.id, 'approved')} onReject={() => openReject('request', r.id)} onFullProfile={() => setFullProfileFor({ id: r.user_id || r.user?.id, title: r.user?.full_name || r.full_name })} />)
           )}
         </div>
       )}
 
-      {/* تب ۲: تایید خریدهای واقعی */}
       {tab === 'sales' && (
-        <div style={card}>
-          <div style={{ display: 'flex', gap: 6, marginBottom: 12, flexWrap: 'wrap' }}>
+        <div className="affiliate-console-card">
+          <div className="affiliate-console-filter-row">
             {['pending', 'verified', 'rejected'].map((s) => (
               <button
                 key={s}
-                style={{ ...tabBtn, background: refStatusFilter === s ? '#0f172a' : '#ffffff', color: refStatusFilter === s ? '#ffffff' : '#334155', borderColor: refStatusFilter === s ? '#0f172a' : '#e2e8f0' }}
-                onClick={() => { setRefStatusFilter(s); loadReferrals(s); }}
+                type="button"
+                className="affiliate-console-pill"
+                data-active={refStatusFilter === s}
+                aria-pressed={refStatusFilter === s}
+                onClick={() => {
+                  if (s === refStatusFilter) return;
+                  setReferralsLoading(true);
+                  setRefStatusFilter(s);
+                }}
               >
                 {s === 'pending' ? 'در انتظار تایید' : s === 'verified' ? 'تاییدشده' : 'ردشده'}
               </button>
             ))}
           </div>
-          {referrals.length === 0 && !loading ? (
+          {referralsLoading ? <LoadState text="در حال دریافت خریدها…" /> : salesError ? <LoadError text={salesError} onRetry={() => loadReferrals(refStatusFilter)} /> : referrals.length === 0 && !referralsLoading ? (
             <Empty text="رکوردی با این وضعیت وجود ندارد." />
           ) : (
-            <div style={{ overflowX: 'auto' }}>
+            <div className="affiliate-scroll" role="region" tabIndex={0} aria-label={tab === 'sales' ? 'جدول خریدها' : 'جدول نمایندگان'}>
               <table style={tableStyle}>
                 <thead>
                   <tr>
@@ -493,70 +562,81 @@ export function AdminAffiliateConsole() {
         </div>
       )}
 
-      {/* تب ۳: ارتقا به مدیر فروش */}
       {tab === 'upgrades' && (
-        <div style={card}>
-          {pendingManagerRequests.length === 0 && !loading ? (
-            <Empty text="درخواست ارتقایی در انتظار بررسی وجود ندارد." />
+        <div className="affiliate-console-card">
+          {requestError ? <LoadError text={requestError} onRetry={loadRequests} /> : requestsLoading && requests.length === 0 ? (
+            <LoadState text="در حال دریافت درخواست‌ها…" />
+          ) : pendingManagerRequests.length === 0 ? (
+            <Empty icon={Crown} text="درخواست ارتقایی در انتظار بررسی وجود ندارد." />
           ) : (
             pendingManagerRequests.map((r) => <RequestCard key={r.id} r={r} onApprove={() => reviewRequest(r.id, 'approved')} onReject={() => openReject('request', r.id)} onFullProfile={() => setFullProfileFor({ id: r.user_id || r.user?.id, title: r.user?.full_name || r.full_name })} showEvidence />)
           )}
         </div>
       )}
 
-      {/* تب ۴: دایرکتوری نمایندگان (تاییدشده و ردشده) */}
       {tab === 'directory' && (
-        <div style={card}>
-          <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap', alignItems: 'center' }}>
+        <div className="affiliate-console-card">
+          <div className="affiliate-console-filter-row" role="group" aria-label="نتیجه بررسی">
             <button
-              style={{ ...tabBtn, background: dirOutcomeFilter === '' ? '#0f172a' : '#ffffff', color: dirOutcomeFilter === '' ? '#ffffff' : '#334155', borderColor: dirOutcomeFilter === '' ? '#0f172a' : '#e2e8f0' }}
+              className="affiliate-console-pill"
+              data-active={dirOutcomeFilter === ''}
+              aria-pressed={dirOutcomeFilter === ''}
               onClick={() => { setDirOutcomeFilter(''); loadDirectory({ outcome: '' }); }}
             >
               همه
             </button>
             <button
-              style={{ ...tabBtn, background: dirOutcomeFilter === 'approved' ? '#16a34a' : '#ffffff', color: dirOutcomeFilter === 'approved' ? '#ffffff' : '#166534', borderColor: dirOutcomeFilter === 'approved' ? '#16a34a' : '#bbf7d0' }}
+              className="affiliate-console-pill"
+              data-active={dirOutcomeFilter === 'approved'}
+              aria-pressed={dirOutcomeFilter === 'approved'}
               onClick={() => { setDirOutcomeFilter('approved'); loadDirectory({ outcome: 'approved' }); }}
             >
               تایید شده ({faNum((directorySummary?.approved ?? 0))})
             </button>
             <button
-              style={{ ...tabBtn, background: dirOutcomeFilter === 'rejected' ? '#dc2626' : '#ffffff', color: dirOutcomeFilter === 'rejected' ? '#ffffff' : '#991b1b', borderColor: dirOutcomeFilter === 'rejected' ? '#dc2626' : '#fecaca' }}
+              className="affiliate-console-pill"
+              data-active={dirOutcomeFilter === 'rejected'}
+              aria-pressed={dirOutcomeFilter === 'rejected'}
               onClick={() => { setDirOutcomeFilter('rejected'); loadDirectory({ outcome: 'rejected' }); }}
             >
               رد شده ({faNum((directorySummary?.rejected ?? 0))})
             </button>
             <span style={{ width: 1, height: 24, background: '#e2e8f0' }} />
             <button
-              style={{ ...tabBtn, background: dirRoleFilter === 'agent' ? '#0284c7' : '#ffffff', color: dirRoleFilter === 'agent' ? '#ffffff' : '#1d4ed8', borderColor: dirRoleFilter === 'agent' ? '#0284c7' : '#bfdbfe' }}
+              className="affiliate-console-pill"
+              data-active={dirRoleFilter === 'agent'}
+              aria-pressed={dirRoleFilter === 'agent'}
               onClick={() => { const v = dirRoleFilter === 'agent' ? '' : 'agent'; setDirRoleFilter(v); loadDirectory({ role: v }); }}
             >
               نماینده فروش ساده
             </button>
             <button
-              style={{ ...tabBtn, background: dirRoleFilter === 'manager' ? '#7c3aed' : '#ffffff', color: dirRoleFilter === 'manager' ? '#ffffff' : '#6d28d9', borderColor: dirRoleFilter === 'manager' ? '#7c3aed' : '#ddd6fe' }}
+              className="affiliate-console-pill"
+              data-active={dirRoleFilter === 'manager'}
+              aria-pressed={dirRoleFilter === 'manager'}
               onClick={() => { const v = dirRoleFilter === 'manager' ? '' : 'manager'; setDirRoleFilter(v); loadDirectory({ role: v }); }}
             >
               مدیر فروش
             </button>
             <input
               style={{ ...inputStyle, maxWidth: 220, marginRight: 'auto' }}
+              aria-label="جستجوی نام، موبایل یا کد معرف"
               placeholder="جستجوی نام، موبایل، کد معرف…"
               value={dirSearch}
               onChange={(e) => setDirSearch(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter') loadDirectory(); }}
             />
             <button style={btnGhost} onClick={() => loadDirectory()} disabled={dirLoading}>
-              <RefreshCw size={14} /> {dirLoading ? 'در حال بارگذاری…' : 'بارگذاری'}
+              <Search size={14} aria-hidden="true" /> {dirLoading ? 'در حال بارگذاری…' : 'جستجو'}
             </button>
           </div>
 
-          {dirError ? (
-            <div style={{ ...alertBox, marginBottom: 12, background: '#fef2f2', color: '#991b1b', border: '1px solid #fecaca' }}>{dirError}</div>
-          ) : directoryRows.length === 0 && !dirLoading ? (
+          {dirLoading ? <LoadState text="در حال دریافت فهرست نمایندگان…" /> : dirError ? (
+            <LoadError text={dirError} onRetry={() => loadDirectory()} />
+          ) : directoryRows.length === 0 ? (
             <Empty text="نماینده‌ای با این فیلترها یافت نشد." />
           ) : (
-            <div style={{ overflowX: 'auto' }}>
+            <div className="affiliate-scroll" role="region" tabIndex={0} aria-label={tab === 'sales' ? 'جدول خریدها' : 'جدول نمایندگان'}>
               <table style={tableStyle}>
                 <thead>
                   <tr>
@@ -580,7 +660,7 @@ export function AdminAffiliateConsole() {
                     return (
                       <tr key={r.id}>
                         <td style={td}>
-                          <div style={{ fontWeight: 700, color: '#1e293b' }}>{r.full_name || r.phone || `کاربر #${r.id}`}</div>
+                          <div style={{ fontWeight: 700, color: 'var(--text-main)' }}>{r.full_name || r.phone || `کاربر #${r.id}`}</div>
                           <div style={{ fontSize: 12, color: '#64748b', direction: 'ltr', textAlign: 'right' }}>{r.phone || '—'}</div>
                         </td>
                         <td style={td}>
@@ -620,10 +700,9 @@ export function AdminAffiliateConsole() {
         </div>
       )}
 
-      {/* تب ۴: ابزارها */}
       {tab === 'tools' && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 14 }}>
-          <div style={card}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', gap: 14 }}>
+          <div className="affiliate-console-card">
             <div style={cardTitle}><UserPlus size={18} color="#0284c7" /> ثبت دستی خرید تاییدشده</div>
             <form onSubmit={submitManualSale}>
               <FormRow label="شناسه نماینده (ID)" required>
@@ -633,7 +712,7 @@ export function AdminAffiliateConsole() {
                 <input style={inputStyle} value={manualSale.customer_name} onChange={(e) => setManualSale({ ...manualSale, customer_name: e.target.value })} required />
               </FormRow>
               <FormRow label="موبایل مشتری" required>
-                <input style={inputStyle} value={manualSale.customer_phone} onChange={(e) => setManualSale({ ...manualSale, customer_phone: e.target.value })} placeholder="09XXXXXXXXX" required />
+                <input style={inputStyle} type="tel" dir="ltr" value={manualSale.customer_phone} onChange={(e) => setManualSale({ ...manualSale, customer_phone: e.target.value })} placeholder="09XXXXXXXXX" required />
               </FormRow>
               <FormRow label="محصول / سرویس" required>
                 <input style={inputStyle} value={manualSale.product_name} onChange={(e) => setManualSale({ ...manualSale, product_name: e.target.value })} required />
@@ -647,7 +726,7 @@ export function AdminAffiliateConsole() {
               <button type="submit" style={btnPrimary}>ثبت خرید تاییدشده</button>
             </form>
           </div>
-          <div style={card}>
+          <div className="affiliate-console-card">
             <div style={cardTitle}><FileUp size={18} color="#0284c7" /> ایمپورت CSV</div>
             <div style={{ fontSize: 12.5, color: '#64748b', lineHeight: 1.9, marginBottom: 10 }}>
               ستون‌ها به ترتیب: کد معرف یا موبایل نماینده، نام مشتری، موبایل مشتری، محصول، مبلغ، شماره فاکتور، توضیحات — هر ردیف یک خط.
@@ -655,12 +734,13 @@ export function AdminAffiliateConsole() {
             <form onSubmit={submitCsv}>
               <textarea
                 style={{ ...inputStyle, minHeight: 120, fontFamily: 'monospace', direction: 'ltr', textAlign: 'left' }}
+                aria-label="ردیف‌های خرید CSV"
                 value={csvForm.csv_text}
                 onChange={(e) => setCsvForm({ ...csvForm, csv_text: e.target.value })}
                 placeholder={'KV5W3R,علی رضایی,09121110001,پکیج پرواز,1099000,INV-101,نمونه'}
                 required
               />
-              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: '#334155', margin: '10px 0' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: 'var(--text-body)', margin: '10px 0' }}>
                 <input type="checkbox" checked={csvForm.auto_verify} onChange={(e) => setCsvForm({ ...csvForm, auto_verify: e.target.checked })} />
                 ثبت به‌صورت خرید واقعی تاییدشده
               </label>
@@ -670,10 +750,9 @@ export function AdminAffiliateConsole() {
         </div>
       )}
 
-      {/* تب ۵: پل Odoo */}
       {tab === 'odoo' && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 14 }}>
-          <div style={card}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', gap: 14 }}>
+          <div className="affiliate-console-card">
             <div style={cardTitle}><Plug size={18} color="#0284c7" /> تنظیمات پل ارتباطی Odoo API</div>
             {odooSettings && (
               <div style={{ ...highlightBox, marginBottom: 12 }}>
@@ -682,7 +761,7 @@ export function AdminAffiliateConsole() {
               </div>
             )}
             <form onSubmit={saveOdooSettings}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13.5, color: '#334155', marginBottom: 12 }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13.5, color: 'var(--text-body)', marginBottom: 12 }}>
                 <input type="checkbox" checked={odooForm.odoo_sync_enabled} onChange={(e) => setOdooForm({ ...odooForm, odoo_sync_enabled: e.target.checked })} />
                 فعال‌سازی اتصال به Odoo (خروج از حالت MVP مستقل)
               </label>
@@ -706,7 +785,7 @@ export function AdminAffiliateConsole() {
               </div>
             </form>
           </div>
-          <div style={card}>
+          <div className="affiliate-console-card">
             <div style={cardTitle}><AlertCircle size={18} color="#b45309" /> راهنمای اتصال Odoo</div>
             <div style={{ fontSize: 13, color: '#475569', lineHeight: 2 }}>
               <p>وب‌هوک ورودی Odoo (پس از فعال‌سازی و تنظیم Secret):</p>
@@ -731,35 +810,24 @@ export function AdminAffiliateConsole() {
         </div>
       )}
 
-      {/* تب ۶: تسویه حساب‌ها */}
-      {tab === 'payouts' && (
-        <AdminPayoutsTab onFlash={(type, text) => setMsg({ type, text })} />
-      )}
-
-      {/* تب ۷: تنظیمات پورسانت */}
-      {tab === 'commission' && (
-        <CommissionSettingsTab onFlash={(type, text) => setMsg({ type, text })} />
-      )}
-
-      {/* تب ۸: تخصیص مدیر فروش */}
-      {tab === 'assign' && (
-        <AssignManagerTab onFlash={(type, text) => setMsg({ type, text })} />
-      )}
+      {tab === 'payouts' && <AdminPayoutsTab onFlash={walletFlash} refreshRef={walletRefresh} />}
+      {tab === 'commission' && <CommissionSettingsTab onFlash={flash} refreshRef={walletRefresh} />}
+      {tab === 'assign' && <AssignManagerTab onFlash={flash} refreshRef={walletRefresh} />}
+      </section>
 
       {fullProfileFor?.id && (
         <AgentFullProfileModal userId={fullProfileFor.id} title={fullProfileFor.title} onClose={() => setFullProfileFor(null)} />
       )}
 
-      {/* مودال رد با دلیل */}
       {rejectModal.id && (
-        <div style={modalBackdrop} onClick={() => setRejectModal({ kind: '', id: null, note: '', reasonCode: '' })}>
-          <div style={modalCard} onClick={(e) => e.stopPropagation()}>
-            <div style={{ fontWeight: 700, marginBottom: 10, color: '#991b1b' }}>رد درخواست / رکورد (دلیل الزامی)</div>
+        <dialog ref={dialog} className="affiliate-console-dialog" aria-labelledby="reject-heading" onCancel={closeReject} onClick={(event) => { if (event.target === event.currentTarget) closeReject(); }}>
+          <form method="dialog" onSubmit={confirmReject} noValidate>
+            <h2 id="reject-heading">رد درخواست / رکورد (دلیل الزامی)</h2>
             {rejectModal.kind === 'request' ? (
               <>
-                <label style={{ display: 'block', fontSize: 13, color: '#334155', marginBottom: 4 }}>دلیل رد (از لیست استاندارد)</label>
+                <label htmlFor="reject-reason">دلیل رد (از لیست استاندارد)</label>
                 <select
-                  style={{ ...inputStyle, marginBottom: 10 }}
+                  id="reject-reason"
                   value={rejectModal.reasonCode}
                   onChange={(e) => setRejectModal({ ...rejectModal, reasonCode: e.target.value })}
                 >
@@ -770,33 +838,41 @@ export function AdminAffiliateConsole() {
                   <option value="__custom__">دلیل دیگر (تایپ دستی)</option>
                 </select>
                 {rejectModal.reasonCode && rejectModal.reasonCode !== '__custom__' ? (
-                  <div style={{ fontSize: 12.5, color: '#64748b', marginBottom: 10, lineHeight: 1.9 }}>
+                  <p className="affiliate-console-hint">
                     {rejectionReasons.find((r) => r.code === rejectModal.reasonCode)?.description}
-                  </div>
+                  </p>
                 ) : null}
                 {rejectModal.reasonCode === '__custom__' ? (
-                  <textarea
-                    style={{ ...inputStyle, minHeight: 80 }}
-                    value={rejectModal.note}
-                    onChange={(e) => setRejectModal({ ...rejectModal, note: e.target.value })}
-                    placeholder="دلیل رد برای نمایش به کاربر…"
-                  />
+                  <label className="affiliate-console-field">
+                    دلیل رد برای نمایش به کاربر
+                    <textarea
+                      style={{ minHeight: 80 }}
+                      value={rejectModal.note}
+                      onChange={(e) => setRejectModal({ ...rejectModal, note: e.target.value })}
+                      placeholder="دلیل رد برای نمایش به کاربر…"
+                    />
+                  </label>
                 ) : null}
               </>
             ) : (
-              <textarea
-                style={{ ...inputStyle, minHeight: 80 }}
-                value={rejectModal.note}
-                onChange={(e) => setRejectModal({ ...rejectModal, note: e.target.value })}
-                placeholder="دلیل رد برای نمایش به نماینده…"
-              />
+              <label className="affiliate-console-field">
+                دلیل رد برای نمایش به نماینده
+                <textarea
+                  style={{ minHeight: 80 }}
+                  value={rejectModal.note}
+                  onChange={(e) => setRejectModal({ ...rejectModal, note: e.target.value })}
+                  placeholder="دلیل رد برای نمایش به نماینده…"
+                  autoFocus
+                />
+              </label>
             )}
-            <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-              <button style={btnDanger} onClick={confirmReject}>ثبت رد</button>
-              <button style={btnGhost} onClick={() => setRejectModal({ kind: '', id: null, note: '', reasonCode: '' })}>انصراف</button>
+            {rejectError ? <p role="alert" className="affiliate-console-alert" data-type="error">{rejectError}</p> : null}
+            <div className="affiliate-console-actions">
+              <button type="submit" className="affiliate-console-btn" data-variant="danger">ثبت رد</button>
+              <button type="button" className="affiliate-console-btn" onClick={closeReject}>انصراف</button>
             </div>
-          </div>
-        </div>
+          </form>
+        </dialog>
       )}
     </div>
   );
@@ -810,10 +886,10 @@ function RequestCard({ r, onApprove, onReject, onFullProfile, showEvidence = fal
   const hasCard = Boolean(r.has_national_id_card || u.has_national_id_card);
   const showIdentity = Boolean(nationalCode || hasCard);
   return (
-    <div style={{ ...requestCard, marginBottom: 12 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-        <div style={{ flex: 1, minWidth: 220 }}>
-          <div style={{ fontWeight: 700, color: '#1e293b' }}>
+    <div className="affiliate-request-card">
+      <div className="affiliate-request-summary">
+        <div style={{ flex: '1 1 270px', minWidth: 0 }}>
+          <div style={{ fontWeight: 700, color: 'var(--text-main)' }}>
             {TYPE_LABELS[r.request_type] || r.request_type} — {u.full_name || r.full_name || '—'}
             {u.referral_code ? <code style={{ ...inlineCode, marginRight: 8 }}>{u.referral_code}</code> : null}
           </div>
@@ -835,7 +911,7 @@ function RequestCard({ r, onApprove, onReject, onFullProfile, showEvidence = fal
               <>
                 <br />
                 <b style={{ color: '#166534' }}>مدرک: {faNum(r.qualification_snapshot.length)} خریدار واقعی تاییدشده</b>
-                <ul style={{ margin: '6px 16px 0 0', padding: 0, fontSize: 12.5, color: '#334155', listStyle: 'disc' }}>
+                <ul style={{ margin: '6px 16px 0 0', padding: 0, fontSize: 12.5, color: 'var(--text-body)', listStyle: 'disc' }}>
                   {r.qualification_snapshot.map((s) => (
                     <li key={s.sale_id}>
                       {s.customer_name} (<span dir="ltr">{s.customer_phone}</span>) — {s.product_name} — {faMoney(s.invoice_amount)}
@@ -846,8 +922,8 @@ function RequestCard({ r, onApprove, onReject, onFullProfile, showEvidence = fal
             ) : null}
           </div>
         </div>
-        <div style={{ display: 'flex', gap: 6, alignItems: 'flex-start' }}>
-          {showIdentity ? (<button style={btnGhost} onClick={() => { setShowCard((v) => !v); setCardError(''); }}><Eye size={14} style={{ verticalAlign: 'middle', marginLeft: 4 }} />{showCard ? 'پنهان‌کردن کارت ملی' : 'مشاهده کارت ملی'}</button>) : null}
+        <div className="affiliate-request-actions">
+          {showIdentity ? (<button style={btnGhost} aria-expanded={showCard} onClick={() => { setShowCard((v) => !v); setCardError(''); }}><Eye size={14} style={{ verticalAlign: 'middle', marginLeft: 4 }} />{showCard ? 'پنهان‌کردن کارت ملی' : 'مشاهده کارت ملی'}</button>) : null}
           {onFullProfile ? (<button style={btnGhost} onClick={onFullProfile}><Eye size={14} style={{ verticalAlign: 'middle', marginLeft: 4 }} />پرونده کامل</button>) : null}
           <button style={btnSuccessSm} onClick={onApprove}>
             <CheckCircle2 size={14} style={{ verticalAlign: 'middle', marginLeft: 4 }} />
@@ -856,68 +932,53 @@ function RequestCard({ r, onApprove, onReject, onFullProfile, showEvidence = fal
           <button style={btnDangerSm} onClick={onReject}>رد با دلیل</button>
         </div>
       </div>
-      {showIdentity && showCard ? (<div style={nationalIdPreviewWrap}><div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, color: '#1e293b', fontSize: 13.5 }}><IdCard size={18} color="#0284c7" /><span>عکس کارت ملی متقاضی</span><span style={{ fontWeight: 400, color: '#64748b', fontSize: 12.5 }}>کد ملی تایپی: <span dir="ltr">{nationalCode || '—'}</span></span></div>{hasCard ? (<img src={`/api/admin/requests/${r.id}/national-id-card`} alt="عکس کارت ملی متقاضی" style={nationalIdPreviewImg} onError={() => setCardError('بارگذاری عکس کارت ملی انجام نشد.')} />) : (<div style={{ marginTop: 10, fontSize: 13, color: '#991b1b' }}>عکس کارت ملی برای این درخواست ثبت نشده است.</div>)}{cardError ? <div style={{ marginTop: 8, fontSize: 13, color: '#991b1b' }}>{cardError}</div> : null}</div>) : null}
+      {showIdentity && showCard ? (<div style={nationalIdPreviewWrap}><div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, color: 'var(--text-main)', fontSize: 13.5 }}><IdCard size={18} color="#0284c7" /><span>عکس کارت ملی متقاضی</span><span style={{ fontWeight: 400, color: '#64748b', fontSize: 12.5 }}>کد ملی تایپی: <span dir="ltr">{nationalCode || '—'}</span></span></div>{hasCard ? (<img src={`/api/admin/requests/${r.id}/national-id-card`} alt="عکس کارت ملی متقاضی" style={nationalIdPreviewImg} onError={() => setCardError('بارگذاری عکس کارت ملی انجام نشد.')} />) : (<div style={{ marginTop: 10, fontSize: 13, color: '#991b1b' }}>عکس کارت ملی برای این درخواست ثبت نشده است.</div>)}{cardError ? <div style={{ marginTop: 8, fontSize: 13, color: '#991b1b' }}>{cardError}</div> : null}</div>) : null}
     </div>
   );
 }
 
 function StatCard({ icon: Icon, label, value, sub, color }) {
   return (
-    <div style={{ ...card, padding: '12px 14px', display: 'flex', alignItems: 'center', gap: 10 }}>
-      <div style={{ width: 38, height: 38, borderRadius: 10, background: `${color}18`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-        <Icon size={19} color={color} />
-      </div>
-      <div style={{ minWidth: 0 }}>
-        <div style={{ fontSize: 12, color: '#64748b', whiteSpace: 'nowrap' }}>{label}</div>
-        <div style={{ fontSize: 17, fontWeight: 700, color: '#1e293b' }}>{faNum(value)}</div>
-        {sub ? <div style={{ fontSize: 11.5, color: '#64748b', whiteSpace: 'nowrap' }}>{sub}</div> : null}
-      </div>
+    <div className="affiliate-stat">
+      <div className="affiliate-stat-label"><span>{label}</span><Icon size={18} color={color} aria-hidden="true" /></div>
+      <div className="affiliate-stat-value" style={{ color }}>{faNum(value)}</div>
+      {sub ? <div className="affiliate-console-hint">{sub}</div> : null}
     </div>
   );
 }
 
-function Empty({ text }) {
-  return <div style={{ padding: '24px 0', color: '#64748b', fontSize: 13.5, textAlign: 'center' }}>{text}</div>;
+function Empty({ text, icon: Icon = Search }) {
+  return <div className="affiliate-console-empty"><Icon size={24} aria-hidden="true" /><div>{text}</div></div>;
+}
+
+function LoadState({ text }) {
+  return <div className="affiliate-console-empty" role="status"><RefreshCw size={22} className="spin-animate" aria-hidden="true" /><div>{text}</div></div>;
+}
+
+function LoadError({ text, onRetry }) {
+  return <div className="affiliate-console-empty" role="alert"><AlertCircle size={22} /><div>{text}</div><button type="button" className="affiliate-console-btn" onClick={onRetry}>تلاش دوباره</button></div>;
 }
 
 function FormRow({ label, required, children }) {
   return (
-    <div style={{ marginBottom: 10 }}>
-      <label style={{ display: 'block', fontSize: 13, color: '#334155', marginBottom: 4 }}>
-        {label}
-        {required && <span style={{ color: '#dc2626' }}> *</span>}
-      </label>
+    <label className="affiliate-console-field">
+      <span>{label}{required && <span style={{ color: '#dc2626' }}> *</span>}</span>
       {children}
-    </div>
+    </label>
   );
 }
-
-const card = {
-  background: '#ffffff',
-  border: '1px solid #e2e8f0',
-  borderRadius: 14,
-  padding: '16px 18px',
-  boxShadow: '0 1px 2px rgba(15,23,42,0.04)',
-};
 
 const cardTitle = {
   display: 'flex',
   alignItems: 'center',
   gap: 8,
   fontWeight: 700,
-  color: '#1e293b',
+  color: 'var(--text-main)',
   marginBottom: 12,
   fontSize: 14.5,
 };
 
-const requestCard = {
-  border: '1px solid #e2e8f0',
-  borderRadius: 12,
-  padding: '14px 16px',
-  background: '#fafafa',
-};
-
-const nationalIdPreviewWrap = { marginTop: 10, border: '1px solid #e2e8f0', borderRadius: 12, padding: 12, background: '#ffffff' };
+const nationalIdPreviewWrap = { marginTop: 10, border: '1px solid var(--border-color)', borderRadius: 12, padding: 12, background: 'var(--bg-surface-elevated)' };
 const nationalIdPreviewImg = { display: 'block', maxWidth: '100%', maxHeight: 420, width: 'auto', height: 'auto', margin: '10px auto 0', borderRadius: 8, border: '1px solid #e2e8f0', objectFit: 'contain', background: '#f8fafc' };
 
 const badgeStyle = {
@@ -948,25 +1009,6 @@ const highlightBox = {
   color: '#0c4a6e',
 };
 
-const alertBox = {
-  borderRadius: 10,
-  padding: '10px 14px',
-  fontSize: 13.5,
-  marginBottom: 14,
-};
-
-const tabBtn = {
-  display: 'inline-flex',
-  alignItems: 'center',
-  border: '1px solid #e2e8f0',
-  borderRadius: 10,
-  padding: '8px 14px',
-  fontSize: 12.5,
-  fontWeight: 700,
-  cursor: 'pointer',
-  background: '#ffffff',
-};
-
 const tableStyle = {
   width: '100%',
   borderCollapse: 'collapse',
@@ -976,17 +1018,17 @@ const tableStyle = {
 const th = {
   textAlign: 'right',
   padding: '8px 10px',
-  background: '#f8fafc',
-  color: '#475569',
+  background: 'var(--bg-surface-subtle)',
+  color: 'var(--text-secondary)',
   fontWeight: 700,
-  borderBottom: '1px solid #e2e8f0',
+  borderBottom: '1px solid var(--border-color)',
   whiteSpace: 'nowrap',
 };
 
 const td = {
   padding: '8px 10px',
-  borderBottom: '1px solid #f1f5f9',
-  color: '#334155',
+  borderBottom: '1px solid var(--border-color)',
+  color: 'var(--text-body)',
   whiteSpace: 'nowrap',
 };
 
@@ -1032,8 +1074,8 @@ const btnDangerSm = {
 
 const btnGhost = {
   background: 'transparent',
-  color: '#334155',
-  border: '1px solid #e2e8f0',
+  color: 'var(--text-body)',
+  border: '1px solid var(--border-color)',
   borderRadius: 10,
   padding: '7px 14px',
   fontSize: 13,
@@ -1042,28 +1084,10 @@ const btnGhost = {
 
 const inputStyle = {
   width: '100%',
-  border: '1px solid #e2e8f0',
+  border: '1px solid var(--border-color)',
   borderRadius: 10,
   padding: '9px 12px',
   fontSize: 13.5,
   fontFamily: 'inherit',
   boxSizing: 'border-box',
-};
-
-const modalBackdrop = {
-  position: 'fixed',
-  inset: 0,
-  background: 'rgba(15,23,42,0.45)',
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
-  zIndex: 1000,
-};
-
-const modalCard = {
-  background: '#ffffff',
-  borderRadius: 14,
-  padding: '20px 22px',
-  width: 'min(92vw, 420px)',
-  boxShadow: '0 10px 40px rgba(15,23,42,0.25)',
 };
