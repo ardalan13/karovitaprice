@@ -28,6 +28,7 @@ import {
 import { api } from '../../services/api';
 import { getStoredRole } from '../../services/authStorage';
 import { AdminUserDetailsModal } from './AdminUserDetailsModal';
+import ConfirmModal from '../Common/ConfirmModal';
 
 export function AdminUsersManagement({ data = [], reload }) {
   const currentRole = getStoredRole();
@@ -202,52 +203,54 @@ export function AdminUsersManagement({ data = [], reload }) {
     }
   }
 
-  async function handleRoleChange(user, newRole) {
+  const roleLabels = {
+    admin: 'مدیر سیستم (Admin)',
+    support: 'کارشناس پشتیبانی (Support)',
+    user: 'کاربر عادی (User)',
+  };
+
+  const [confirmState, setConfirmState] = useState(null); // { kind: 'delete' | 'role', user, newRole }
+  const [confirmBusy, setConfirmBusy] = useState(false);
+
+  function handleRoleChange(user, newRole) {
     if (user.is_owner || user.mobile === '09111273476') {
       alert('امکان تغییر سطح دسترسی مالک اصلی و مدیر ارشد سامانه وجود ندارد.');
       return;
     }
-
-    const userName = [user.first_name, user.last_name].filter(Boolean).join(' ') || user.mobile;
-    const roleLabels = {
-      admin: 'مدیر سیستم (Admin)',
-      support: 'کارشناس پشتیبانی (Support)',
-      user: 'کاربر عادی (User)',
-    };
-
-    const confirmMsg = `آیا از تغییر نقش کاربر «${userName}» به «${roleLabels[newRole] || newRole}» اطمینان دارید؟`;
-
-    if (!confirm(confirmMsg)) return;
-
-    try {
-      const res = await api(`/admin/users/${user.id}/role`, {
-        method: 'PUT',
-        body: JSON.stringify({ role: newRole }),
-      });
-      setSuccessMsg(res.message || `نقش کاربر «${userName}» با موفقیت به «${roleLabels[newRole]}» تغییر یافت.`);
-      if (reload) reload();
-    } catch (err) {
-      alert(err.message || 'خطا در ویرایش سطح دسترسی');
-    }
+    setConfirmState({ kind: 'role', user, newRole });
   }
 
-  async function handleDeleteUser(user) {
+  function handleDeleteUser(user) {
     if (user.is_owner || user.mobile === '09111273476' || user.id === 1) {
       alert('امکان حذف حساب مالک اصلی و مدیر ارشد سامانه وجود ندارد.');
       return;
     }
+    setConfirmState({ kind: 'delete', user });
+  }
 
+  async function runConfirmAction() {
+    if (!confirmState) return;
+    const { kind, user, newRole } = confirmState;
     const userName = [user.first_name, user.last_name].filter(Boolean).join(' ') || user.mobile;
-    if (!confirm(`آیا از حذف کامل و دائمی حساب کاربر «${userName}» (${user.mobile}) اطمینان دارید؟\n\nتوجه: با این اقدام، کلیه داده‌های کاربر (پروفایل، اطلاعات شرکت، اشتراک‌ها، فاکتورها، تیکت‌ها و نشست‌های ورود) به طور کامل و غیرقابل‌بازگشت پاک می‌شوند و کاربر در مراجعات بعدی می‌تواند از مرحله ۱ به عنوان کاربر کاملاً جدید ثبت‌نام نماید.`)) {
-      return;
-    }
-
+    setConfirmBusy(true);
     try {
-      const res = await api(`/admin/users/${user.id}`, { method: 'DELETE' });
-      setSuccessMsg(res.message || `کلیه اطلاعات کاربر ${userName} با موفقیت و به صورت دائمی پاک شد.`);
+      if (kind === 'delete') {
+        const res = await api(`/admin/users/${user.id}`, { method: 'DELETE' });
+        setSuccessMsg(res.message || `کلیه اطلاعات کاربر ${userName} با موفقیت و به صورت دائمی پاک شد.`);
+      } else {
+        const res = await api(`/admin/users/${user.id}/role`, {
+          method: 'PUT',
+          body: JSON.stringify({ role: newRole }),
+        });
+        setSuccessMsg(res.message || `نقش کاربر «${userName}» با موفقیت به «${roleLabels[newRole]}» تغییر یافت.`);
+      }
+      setConfirmState(null);
       if (reload) reload();
     } catch (err) {
-      alert(err.message || 'خطا در حذف کاربر');
+      setConfirmState(null);
+      alert(err.message || (kind === 'delete' ? 'خطا در حذف کاربر' : 'خطا در ویرایش سطح دسترسی'));
+    } finally {
+      setConfirmBusy(false);
     }
   }
 
@@ -1403,6 +1406,26 @@ export function AdminUsersManagement({ data = [], reload }) {
           onUserUpdated={reload}
         />
       )}
+
+      {/* 6. Modal: Custom confirmation (delete user / change role) */}
+      <ConfirmModal
+        open={!!confirmState}
+        danger={confirmState?.kind === 'delete'}
+        busy={confirmBusy}
+        title={
+          confirmState?.kind === 'delete'
+            ? 'حذف کامل و دائمی کاربر'
+            : 'تغییر سطح دسترسی کاربر'
+        }
+        message={
+          confirmState?.kind === 'delete'
+            ? `آیا از حذف کامل و دائمی حساب کاربر «${[confirmState?.user?.first_name, confirmState?.user?.last_name].filter(Boolean).join(' ') || confirmState?.user?.mobile}» (${confirmState?.user?.mobile}) اطمینان دارید؟\n\nتوجه: با این اقدام، کلیه داده‌های کاربر (پروفایل، اطلاعات شرکت، اشتراک‌ها، فاکتورها، تیکت‌ها و نشست‌های ورود) به طور کامل و غیرقابل‌بازگشت پاک می‌شوند و کاربر در مراجعات بعدی می‌تواند از مرحله ۱ به عنوان کاربر کاملاً جدید ثبت‌نام نماید.`
+            : `آیا از تغییر نقش کاربر «${[confirmState?.user?.first_name, confirmState?.user?.last_name].filter(Boolean).join(' ') || confirmState?.user?.mobile}» به «${roleLabels[confirmState?.newRole] || confirmState?.newRole}» اطمینان دارید؟`
+        }
+        confirmLabel={confirmState?.kind === 'delete' ? 'بله، حذف کن' : 'تأیید و تغییر نقش'}
+        onConfirm={runConfirmAction}
+        onCancel={() => !confirmBusy && setConfirmState(null)}
+      />
 
     </div>
   );
