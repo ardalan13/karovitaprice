@@ -3,6 +3,7 @@ import { CheckCircle2, Copy, Crown, Info, Link2, RefreshCw, ShieldCheck, Users }
 import { api } from '../../services/api';
 import { AgentFullInfoModal } from './AgentFullInfoModal';
 import { ContractGateModal } from './ContractGateModal';
+import './ManagerTeamView.css';
 
 const faNum = (n) => {
   try {
@@ -10,15 +11,6 @@ const faNum = (n) => {
   } catch {
     return String(n || 0);
   }
-};
-
-const card = {
-  background: 'var(--bg-surface-elevated, #ffffff)',
-  color: 'var(--text-main, #0f172a)',
-  border: '1px solid var(--border-color, #e2e8f0)',
-  borderRadius: 14,
-  padding: '18px 20px',
-  boxShadow: '0 1px 2px rgba(15,23,42,0.04)',
 };
 
 const btnGhost = {
@@ -115,7 +107,7 @@ export function ManagerTeamView() {
   const needsContract = contract.required_level === 'manager' && contract.accepted === false;
 
   return (
-    <div dir="rtl" style={{ maxWidth: 1080, margin: '0 auto' }}>
+    <div className="manager-panel" dir="rtl">
       {needsContract && (
         <ContractGateModal
           level="manager"
@@ -126,78 +118,84 @@ export function ManagerTeamView() {
         />
       )}
 
-      <div style={{ marginBottom: 14 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 9, marginBottom: 6 }}>
-          <Crown size={24} color="#b45309" />
-          <h2 style={{ margin: 0, fontSize: 19, color: 'var(--text-main, #0f172a)' }}>پنل مدیر فروش</h2>
+      <div className="manager-panel__heading">
+        <div>
+          <h2><Crown size={24} color="#b45309" /> پنل مدیر فروش</h2>
+          <p>مدیریت نمایندگان تیم، کد معرف یکپارچه و قرارداد مدیریت فروش (سطح ۲)</p>
         </div>
-        <p style={{ margin: 0, fontSize: 13.5, color: 'var(--text-secondary, #64748b)', lineHeight: 1.9 }}>
-          مدیریت نمایندگان تیم، کد معرف یکپارچه و قرارداد مدیریت فروش (سطح ۲)
-        </p>
+        <button type="button" className="manager-panel__btn" onClick={load}>
+          <RefreshCw size={14} /> بروزرسانی
+        </button>
       </div>
 
-      <div style={{ ...card, marginBottom: 16, borderColor: '#c7d2fe' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', marginBottom: 10 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, color: 'var(--text-main, #1e293b)' }}>
+      <div className="manager-panel__grid manager-panel__grid--wide">
+        <section className="manager-panel__card">
+          <div className="manager-panel__card-head">
             <ShieldCheck size={18} color={contract.accepted ? '#166534' : '#b45309'} />
-            <span>
+            <h3>
               {contract.required_level === 'manager'
                 ? (contract.accepted ? 'قرارداد مدیریت فروش (سطح ۲) پذیرفته شده است' : 'پذیرش قرارداد مدیریت فروش (سطح ۲)')
                 : 'وضعیت قرارداد مدیریت فروش'}
-            </span>
+            </h3>
           </div>
-          <button type="button" style={btnGhost} onClick={load}>
-            <RefreshCw size={14} /> بروزرسانی
-          </button>
-        </div>
-        {contract.required_level === 'manager' && contract.accepted && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12.5, color: '#166534' }}>
-            <CheckCircle2 size={15} /> دسترسی کامل پنل مدیر فروش فعال است.
-          </div>
-        )}
-        {needsContract && (
-          <div style={{ fontSize: 12.5, color: '#92400e' }}>
-            برای ادامه کار، متن قرارداد مدیریت فروش را مطالعه و تایید کنید.
-          </div>
-        )}
+          {contract.required_level === 'manager' && contract.accepted && (
+            <div className="manager-panel__note manager-panel__note--success">
+              <CheckCircle2 size={15} /> دسترسی کامل پنل مدیر فروش فعال است.
+            </div>
+          )}
+          {needsContract && (
+            <div className="manager-panel__note manager-panel__note--warn">
+              برای ادامه کار، متن قرارداد مدیریت فروش را مطالعه و تایید کنید.
+            </div>
+          )}
+        </section>
+
+        {myCode ? (
+          <section className="manager-panel__card">
+            <div className="manager-panel__card-head">
+              <Link2 size={18} color="#3730a3" />
+              <h3>کد معرف یکپارچه مدیر فروش</h3>
+            </div>
+            <div className="manager-panel__code-row">
+              <code dir="ltr">{myCode}</code>
+              <button type="button" style={btnGhost} onClick={() => copyText(myCode, 'code')}>
+                <Copy size={14} />{copied === 'code' ? 'کپی شد!' : 'کپی کد'}
+              </button>
+              <button type="button" style={btnGhost} onClick={() => copyText(customerInviteLink, 'customer')}>
+                <Link2 size={14} />{copied === 'customer' ? 'کپی شد!' : 'کپی لینک دعوت مشتری'}
+              </button>
+              <button type="button" style={btnGhost} onClick={() => copyText(agentInviteLink, 'agent')}>
+                <Link2 size={14} />{copied === 'agent' ? 'کپی شد!' : 'کپی لینک دعوت نماینده'}
+              </button>
+            </div>
+            <div className="manager-panel__hint">
+              این کد برای دو نقش یکسان است:
+              <br />• کاربر عادی که با این کد ثبت‌نام یا درخواست دهد، <b>مشتری مستقیم</b> شما می‌شود و پورسانت فروش مستقیم به کیف پول شما ثبت می‌شود.
+              <br />• نماینده‌ای که این کد را در فرم درخواست نمایندگی وارد کند، پس از تایید <b>عضو تیم</b> شما می‌شود؛ فروش او پورسانت مستقیم برای نماینده و پورسانت تیمی برای شما ایجاد می‌کند.
+            </div>
+          </section>
+        ) : null}
       </div>
 
-      {myCode ? (
-        <div style={{ ...card, marginBottom: 16, borderColor: '#c7d2fe' }}>
-          <div style={{ fontSize: 14, fontWeight: 700, color: '#3730a3', marginBottom: 6 }}>کد معرف یکپارچه مدیر فروش</div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <code dir="ltr" style={{ fontSize: 16, fontWeight: 800, color: '#312e81', background: 'var(--bg-surface, #fff)', border: '1px solid #c7d2fe', borderRadius: 8, padding: '4px 10px' }}>{myCode}</code>
-            <button type="button" style={btnGhost} onClick={() => copyText(myCode, 'code')}>
-              <Copy size={14} />{copied === 'code' ? 'کپی شد!' : 'کپی کد'}
-            </button>
-            <button type="button" style={btnGhost} onClick={() => copyText(customerInviteLink, 'customer')}>
-              <Link2 size={14} />{copied === 'customer' ? 'کپی شد!' : 'کپی لینک دعوت مشتری'}
-            </button>
-            <button type="button" style={btnGhost} onClick={() => copyText(agentInviteLink, 'agent')}>
-              <Link2 size={14} />{copied === 'agent' ? 'کپی شد!' : 'کپی لینک دعوت نماینده'}
-            </button>
-          </div>
-          <div style={{ fontSize: 12.5, color: 'var(--text-body, #475569)', marginTop: 10, lineHeight: 1.9 }}>
-            این کد برای دو نقش یکسان است:
-            <br />• کاربر عادی که با این کد ثبت‌نام یا درخواست دهد، <b>مشتری مستقیم</b> شما می‌شود و پورسانت فروش مستقیم به کیف پول شما ثبت می‌شود.
-            <br />• نماینده‌ای که این کد را در فرم درخواست نمایندگی وارد کند، پس از تایید <b>عضو تیم</b> شما می‌شود؛ فروش او پورسانت مستقیم برای نماینده و پورسانت تیمی برای شما ایجاد می‌کند.
-          </div>
+      <section className="manager-panel__card manager-panel__team">
+        <div className="manager-panel__card-head">
+          <Users size={18} color="#0284c7" />
+          <h3>نمایندگان زیرمجموعه</h3>
+          <span className="manager-panel__count">تعداد زیرمجموعه: {faNum(team.length)}</span>
         </div>
-      ) : null}
-
-      <div style={card}>
-        <div style={{ fontSize: 13.5, color: 'var(--text-secondary, #475569)', lineHeight: 1.9, marginBottom: 10 }}>
-          نمایندگان زیرمجموعه شما و عملکرد فروش هر کدام.
-        </div>
+        <p className="manager-panel__hint">نمایندگان زیرمجموعه شما و عملکرد فروش هر کدام.</p>
 
         {loading ? (
-          <p style={{ margin: 0, fontSize: 13.5, color: '#64748b' }}>در حال دریافت…</p>
+          <p className="manager-panel__state">در حال دریافت…</p>
         ) : error ? (
-          <p style={{ margin: 0, fontSize: 13.5, color: '#991b1b' }}>{error}</p>
+          <p className="manager-panel__state manager-panel__state--error">{error}</p>
         ) : team.length === 0 ? (
-          <p style={{ margin: 0, fontSize: 13.5, color: '#64748b' }}>هنوز نماینده‌ای زیرمجموعه شما نیست.</p>
+          <div className="manager-panel__empty">
+            <Users size={34} color="#cbd5e1" />
+            <p>هنوز نماینده‌ای زیرمجموعه شما نیست.</p>
+          </div>
         ) : (
-          <div style={{ overflowX: 'auto' }}>
+          <div className="manager-panel__table-wrap">
             <table style={tableStyle}>
               <thead>
                 <tr>
@@ -225,7 +223,7 @@ export function ManagerTeamView() {
                         style={btnGhost}
                         onClick={() => setInfoAgent(m)}
                       >
-                        <Info size={14} style={{ verticalAlign: 'middle', marginLeft: 4 }} />
+                        <Info size={14} />
                         اطلاعات کامل
                       </button>
                     </td>
@@ -235,12 +233,7 @@ export function ManagerTeamView() {
             </table>
           </div>
         )}
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 10, fontSize: 12.5, color: '#64748b' }}>
-          <Users size={14} />
-          <span>تعداد زیرمجموعه: {faNum(team.length)}</span>
-        </div>
-      </div>
+      </section>
 
       {infoAgent ? (
         <AgentFullInfoModal
