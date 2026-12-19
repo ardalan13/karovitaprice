@@ -2,6 +2,7 @@ import { db, User } from './db';
 import { collectManagerCodes, matchesManagerCode } from './affiliate/managerCodeLib';
 import { getEffectiveAffiliateRole, disableCollaborationReferralCode, isCollaborationReferralCodeDisabled } from './affiliate/authService';
 import { planReferralLink } from './affiliate/referralLinkPolicy';
+import { attributePaidOrderToAgent } from './affiliate/onlineAttribution';
 
 // ============================================================================
 // REFERRAL SERVICE (ماژول معرفی — فاز اول: بدون پورسانت، بدون قرارداد، بدون تاییدیه)
@@ -418,6 +419,24 @@ export function registerReferral(referredUserId: number, referralCode: string): 
   if (plan.updates.parent_manager_id !== undefined) referredUser.parent_manager_id = plan.updates.parent_manager_id;
   referredUser.updated_at = new Date().toISOString();
   db.saveToFile();
+
+  if (plan.relation === 'direct_customer') {
+    const paidOrderIds = db.orders
+      .filter((o) => !o.deleted_at && Number(o.user_id) === referredUser.id && o.status === 'paid')
+      .sort((a, b) => {
+        const ta = new Date(a.created_at || 0).getTime();
+        const tb = new Date(b.created_at || 0).getTime();
+        return ta - tb || Number(a.id) - Number(b.id);
+      })
+      .map((o) => Number(o.id));
+    for (const orderId of paidOrderIds) {
+      try {
+        attributePaidOrderToAgent(orderId);
+      } catch (err: any) {
+        console.warn('[REFERRAL PAID ORDER REPLAY WARNING]', orderId, err?.message || err);
+      }
+    }
+  }
 
   return {
     success: true,

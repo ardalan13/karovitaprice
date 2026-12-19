@@ -231,6 +231,87 @@ describe('نقش‌محوری کد مدیر فروش در ثبت‌نام', () =
   });
 });
 
+describe('ثبت کد معرف پس از خرید پرداخت‌شده', () => {
+  it('سفارش پرداخت‌شده قبلی را یک‌بار به نماینده و مدیر منتسب می‌کند و پورسانت تکراری نمی‌سازد', () => {
+    const manager = makeUser(10, {
+      first_name: 'مدیر',
+      affiliate_role: 'manager',
+      agent_referral_code: 'MGR10',
+      sales_manager_code: 'MGR10',
+    });
+    const agent = makeUser(30, {
+      first_name: 'نماینده',
+      affiliate_role: 'agent',
+      agent_referral_code: 'AGT30',
+      parent_manager_id: 10,
+    });
+    const customer = makeUser(40, { first_name: 'مشتری' });
+    db.users.push(manager, agent, customer);
+
+    seedPaidOrder(303, customer.id);
+
+    const before = attributePaidOrderToAgent(303);
+    assert.equal(before.created, false);
+    assert.equal(before.reason, 'no_agent_referral');
+    assert.equal(db.affiliateSales.length, 0);
+    assert.equal(db.walletTransactions.length, 0);
+
+    const linked = registerReferral(customer.id, 'AGT30');
+    assert.equal(linked.success, true);
+    assert.equal(linked.data.kind, 'agent');
+    assert.equal(customer.agent_referred_by, agent.id);
+
+    const sales = db.affiliateSales.filter((s) => Number(s.order_id) === 303);
+    assert.equal(sales.length, 1);
+    assert.equal(sales[0].agent_id, agent.id);
+    assert.equal(sales[0].status, 'verified');
+
+    const txs = db.walletTransactions.filter((t) => t.sale_id === sales[0].id);
+    assert.equal(txs.length, 2);
+    const direct = txs.find((t) => t.type === 'DIRECT_COMMISSION');
+    const team = txs.find((t) => t.type === 'MANAGER_COMMISSION');
+    assert.ok(direct);
+    assert.ok(team);
+    assert.equal(direct.user_id, agent.id);
+    assert.equal(direct.amount, 200_000);
+    assert.equal(direct.commission_category, 'direct');
+    assert.equal(team.user_id, manager.id);
+    assert.equal(team.source_agent_id, agent.id);
+    assert.equal(team.amount, 50_000);
+    assert.equal(team.commission_category, 'team');
+
+    const again = attributePaidOrderToAgent(303);
+    assert.equal(again.created, false);
+    assert.equal(again.reason, 'already_attributed');
+    const secondLink = registerReferral(customer.id, 'AGT30');
+    assert.equal(secondLink.success, false);
+    assert.equal(db.affiliateSales.filter((s) => Number(s.order_id) === 303).length, 1);
+    assert.equal(db.walletTransactions.filter((t) => t.sale_id === sales[0].id).length, 2);
+  });
+
+  it('اتصال نماینده به تیم مدیر، خرید شخصی قبلی او را عقب‌گرد پورسانت نمی‌کند', () => {
+    const manager = makeUser(10, {
+      affiliate_role: 'manager',
+      agent_referral_code: 'MGR10',
+      sales_manager_code: 'MGR10',
+    });
+    const agent = makeUser(50, {
+      affiliate_role: 'agent',
+      agent_referral_code: 'AGT50',
+      parent_manager_id: null,
+    });
+    db.users.push(manager, agent);
+    seedPaidOrder(404, agent.id);
+
+    const joined = registerReferral(agent.id, 'MGR10');
+    assert.equal(joined.success, true);
+    assert.equal(joined.data.kind, 'sales_manager');
+    assert.equal(agent.parent_manager_id, manager.id);
+    assert.equal(db.affiliateSales.filter((s) => Number(s.order_id) === 404).length, 0);
+    assert.equal(db.walletTransactions.length, 0);
+  });
+});
+
 describe('سیاست خالص نقش‌محور و تفکیک نوع تراکنش', () => {
   it('کد مدیر برای کاربر در انتظار نمایندگی مشتری مستقیم است و اتصال تیمی تکرار agent_referred_by را پاک می‌کند', () => {
     const manager = { id: 10, effective_role: 'manager' };
