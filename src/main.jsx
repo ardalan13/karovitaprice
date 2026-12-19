@@ -42,6 +42,7 @@ import { AdminPartnersManagement } from './components/Admin/AdminPartnersManagem
 import { AdminAffiliateConsole } from './components/Admin/AdminAffiliateConsole';
 import { AffiliatePanelView } from './components/Partner/AffiliatePanelView';
 import { ManagerTeamView } from './components/Partner/ManagerTeamView';
+import { FinancialReportView } from './components/Partner/FinancialReportView';
 import { ThemeToggle } from './components/Common/ThemeToggle';
 import { NotificationBell } from './components/Common/NotificationBell';
 import { NotificationsPage } from './components/Notifications/NotificationsPage';
@@ -1467,11 +1468,13 @@ function Shell({ admin = false, tab, setTab, children, name, role, affiliateRole
       ['partners', 'همکاری و کسب درآمد', Award],
       ...(isAgentPlus ? [['affiliate', 'پنل نمایندگی', Users]] : []),
       ...(isManagerPlus ? [['affiliate-team', 'تیم فروش من', Network]] : []),
+      ...(isManagerPlus ? [['affiliate-finance', 'گزارش مالی و تسویه‌حساب', CreditCard]] : []),
       ['profile', 'تنظیمات حساب', Settings],
     ] : [
       ...userNav.slice(0, 3),
       ...(isAgentPlus ? [['affiliate', 'پنل نمایندگی', Users]] : []),
       ...(isManagerPlus ? [['affiliate-team', 'تیم فروش من', Network]] : []),
+      ...(isManagerPlus ? [['affiliate-finance', 'گزارش مالی و تسویه‌حساب', CreditCard]] : []),
       ...userNav.slice(3),
     ]
   );
@@ -1552,7 +1555,7 @@ function Dashboard() {
   const [error, setError] = useState(null);
   const [tab, setTab] = useState(() => {
     const t = new URLSearchParams(window.location.search).get('tab');
-    return ['affiliate', 'affiliate-team'].includes(t) ? t : 'overview';
+    return ['affiliate', 'affiliate-team', 'affiliate-finance'].includes(t) ? t : 'overview';
   });
   const [selectedSubForDetails, setSelectedSubForDetails] = useState(null);
   const [pendingCount, setPendingCount] = useState(0);
@@ -2148,6 +2151,9 @@ function Dashboard() {
       )}
       {tab === 'affiliate-team' && (
         <ManagerTeamView />
+      )}
+      {tab === 'affiliate-finance' && (
+        <FinancialReportView />
       )}
       {tab === 'support' && (
         <UserTicketsView />

@@ -19,7 +19,6 @@ import {
 import { api } from '../../services/api';
 import { AgentRequestForm } from './AgentRequestForm';
 import { ManagerUpgradeCard } from './ManagerUpgradeCard';
-import { ManagerTeamView } from './ManagerTeamView';
 import { ContractGateModal } from './ContractGateModal';
 import { WalletTab } from './WalletTab';
 import { CustomerDetailsModal } from './CustomerDetailsModal';
@@ -109,7 +108,7 @@ export function AffiliatePanelView() {
       const d = await api('/me/dashboard');
       const effectiveRole = d?.user?.effective_role;
       const r = ['agent', 'manager', 'admin'].includes(effectiveRole)
-        ? await api('/referrals/overview')
+        ? await api('/referrals/overview?scope=personal')
         : null;
       setDash(d);
       setOverview(r || null);
@@ -237,7 +236,11 @@ export function AffiliatePanelView() {
   const referralOrigin = typeof window !== 'undefined' ? window.location.origin : '';
   const agentReferralCode = user.agent_referral_code || '';
   const initialSalesManagerCode = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('smc') || '' : '';
-  const groups = overview?.groups || [];
+  // این صفحه فقط فعالیت شخصی نماینده را نشان می‌دهد؛ داده‌های تیم مدیر فروش در «تیم فروش من» است.
+  const groups = (overview?.groups || []).filter((g) => g.is_self);
+  // برای مدیر فروش، کیف پول و تسویه به صفحه مستقل «گزارش مالی و تسویه‌حساب» منتقل شده است.
+  const showWalletTab = !isManager;
+  const effectiveSubView = showWalletTab ? subView : 'panel';
 
   return (
     <>
@@ -356,19 +359,20 @@ export function AffiliatePanelView() {
       {/* حالت agent / manager / admin */}
       {isAgent && (
         <>
-          <div className="affiliate-panel__tabs" role="tablist" aria-label="بخش‌های پنل نمایندگی">
-            <button type="button" role="tab" aria-selected={subView === 'panel'} className={`affiliate-panel__tab${subView === 'panel' ? ' is-active' : ''}`} onClick={() => setSubView('panel')}>
+          <div className="affiliate-panel__tabs" role="tablist" aria-label="بخش‌های پنل نمایندگی" style={showWalletTab ? undefined : { gridTemplateColumns: 'minmax(0, 1fr)' }}>
+            <button type="button" role="tab" aria-selected={effectiveSubView === 'panel'} className={`affiliate-panel__tab${effectiveSubView === 'panel' ? ' is-active' : ''}`} onClick={() => setSubView('panel')}>
               <Users size={16} /> پنل نمایندگی
             </button>
-            <button type="button" role="tab" aria-selected={subView === 'wallet'} className={`affiliate-panel__tab${subView === 'wallet' ? ' is-active' : ''}`} onClick={() => setSubView('wallet')}>
-              <Wallet size={16} /> کیف پول و تسویه
-            </button>
+            {showWalletTab && (
+              <button type="button" role="tab" aria-selected={effectiveSubView === 'wallet'} className={`affiliate-panel__tab${effectiveSubView === 'wallet' ? ' is-active' : ''}`} onClick={() => setSubView('wallet')}>
+                <Wallet size={16} /> کیف پول و تسویه
+              </button>
+            )}
           </div>
-          {subView === 'wallet' ? (
+          {effectiveSubView === 'wallet' ? (
             <WalletTab />
           ) : (
           <>
-            {isManager && <ManagerTeamView />}
             <div className="affiliate-panel__work-grid">
             {role === 'agent' && (
               <ManagerUpgradeCard className="affiliate-panel__card" progress={progress} openRequest={openManagerReq} rejectedRequest={rejectedManagerReq} onSubmitted={load} />

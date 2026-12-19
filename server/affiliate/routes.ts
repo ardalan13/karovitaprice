@@ -383,6 +383,7 @@ export function createAffiliateRouter(
 
   // 3a. نمای کلی مشتریان معرفی‌شده و خریدهایشان (نماینده / مدیر فروش)
   // دسترسی فقط بر اساس توکن؛ هیچ agent_id از کلاینت پذیرفته نمی‌شود.
+  // scope=personal فقط فعالیت شخصی نماینده را برمی‌گرداند (بدون نمایندگان تیم مدیر فروش).
   router.get('/referrals/overview', authMiddleware, (req: Request, res: Response) => {
     const user = (req as any).user as User;
     if (!isAgentOrManager(user)) {
@@ -391,7 +392,8 @@ export function createAffiliateRouter(
         message: 'دسترسی فقط برای نمایندگان تاییدشده، مدیران فروش یا ادمین مجاز است.',
       });
     }
-    const overview = getReferralOverviewForUser(user.id);
+    const scope = req.query.scope === 'personal' ? 'personal' : 'team';
+    const overview = getReferralOverviewForUser(user.id, { scope });
     return res.json(overview);
   });
 
