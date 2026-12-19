@@ -11,6 +11,7 @@ import { getHealthStatus } from './server/healthCheck';
 import { startNotificationScheduler } from './server/notificationScheduler';
 import { backfillAgentReferralCodes, migrateLegacyAgentAttributions } from './server/affiliate/hierarchyService';
 import { backfillSalesManagerCodes } from './server/affiliate/managerCodeService';
+import { backfillCollaborationReferralCodeDeactivation } from './server/referralService';
 import { dedupeNationalCodes } from './server/nationalCodeService';
 
 async function startServer() {
@@ -32,6 +33,15 @@ async function startServer() {
     }
   } catch (err: any) {
     console.warn('[DB Migration] sales manager code backfill failed:', err?.message || err);
+  }
+
+  try {
+    const { deactivated } = backfillCollaborationReferralCodeDeactivation();
+    if (deactivated > 0) {
+      console.log(`[DB Migration] collaboration referral codes deactivated: ${deactivated}`);
+    }
+  } catch (err: any) {
+    console.warn('[DB Migration] collaboration referral code deactivation failed:', err?.message || err);
   }
 
   try {

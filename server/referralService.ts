@@ -1,5 +1,6 @@
 import { db, User } from './db';
 import { normalizeSalesManagerCode } from './affiliate/managerCodeLib';
+import { disableCollaborationReferralCode, isCollaborationReferralCodeDisabled } from './affiliate/authService';
 
 // ============================================================================
 // REFERRAL SERVICE (ماژول معرفی — فاز اول: بدون پورسانت، بدون قرارداد، بدون تاییدیه)
@@ -70,7 +71,13 @@ export function ensureReferralCode(userId: number): string {
 export function getUserByReferralCode(input?: string | null): User | undefined {
   const normalized = normalizeReferralCode(input);
   if (!normalized) return undefined;
-  return db.users.find(u => !u.deleted_at && u.referral_code && u.referral_code.toUpperCase() === normalized);
+  return db.users.find(
+    u =>
+      !u.deleted_at &&
+      u.referral_code &&
+      u.referral_code.toUpperCase() === normalized &&
+      !isCollaborationReferralCodeDisabled(u)
+  );
 }
 
 export function getUserByAgentReferralCode(input?: string | null): User | undefined {
@@ -83,7 +90,7 @@ export type ReferralCodeKind = 'affiliate' | 'agent' | 'sales_manager';
 
 export type ResolvedReferralCode =
   | { ok: true; kind: ReferralCodeKind; user: User }
-  | { ok: false; reason: 'invalid' | 'not_found' | 'ambiguous'; message: string };
+  | { ok: false; reason: 'invalid' | 'not_found' | 'ambiguous' | 'inactive'; message: string };
 
 /**
  * تشخیص نوع کد معرف واردشده (همکاری در فروش یا نمایندگی).
@@ -96,9 +103,11 @@ export function resolveReferralCode(input?: string | null): ResolvedReferralCode
     return { ok: false, reason: 'invalid', message: 'کد معرف نامعتبر است.' };
   }
 
-  const affiliateMatches = db.users.filter(
+  const affiliateCodeMatches = db.users.filter(
     u => !u.deleted_at && u.referral_code && u.referral_code.toUpperCase() === normalized
   );
+  const disabledAffiliateMatches = affiliateCodeMatches.filter(u => isCollaborationReferralCodeDisabled(u));
+  const affiliateMatches = affiliateCodeMatches.filter(u => !isCollaborationReferralCodeDisabled(u));
   const agentMatches = db.users.filter(
     u => !u.deleted_at && u.agent_referral_code && u.agent_referral_code.toUpperCase() === normalized
   );
@@ -106,6 +115,14 @@ export function resolveReferralCode(input?: string | null): ResolvedReferralCode
   const managerMatches = db.users.filter(
     u => !u.deleted_at && normalizeSalesManagerCode(u.sales_manager_code) === normalized
   );
+
+  if (agentMatches.length === 0 && managerMatches.length === 0 && affiliateMatches.length === 0 && disabledAffiliateMatches.length > 0) {
+    return {
+      ok: false,
+      reason: 'inactive',
+      message: 'این کد همکاری در فروش غیرفعال است؛ لطفاً از کد معرف نمایندگی استفاده کنید.',
+    };
+  }
 
   if (affiliateMatches.length > 1 || agentMatches.length > 1 || managerMatches.length > 1) {
     return {
@@ -270,16 +287,40 @@ function purchasesOf(userId: number): ColleaguePurchase[] {
 
 export function getReferralSummary(userId: number) {
   const user = db.getUserById(userId);
-  const code = user ? ensureReferralCode(userId) : '';
+  const codeDisabled = user ? isCollaborationReferralCodeDisabled(user) : false;
+  const code = user
+    ? codeDisabled
+      ? (user.referral_code || '')
+      : ensureReferralCode(userId)
+    : '';
   const referred = user ? getReferredUsers(userId) : [];
   const rows = referred.map(referralUserRow);
   return {
     referral_code: code || null,
-    referral_link: getReferralLink(code),
+    referral_link: codeDisabled ? null : getReferralLink(code),
+    referral_code_active: !codeDisabled,
+    referral_code_disabled_at:
+      user?.referral_code_disabled_at ||
+      (codeDisabled ? user?.affiliate_approved_at || null : null),
     referred_count: rows.length,
     purchased_count: rows.filter(r => r.purchased).length,
     referred_users: rows,
   };
+}
+
+/**
+ * ثبت غیرفعال‌بودن کد همکاری در فروش برای نمایندگان/مدیران فعلی (اجرای یک‌باره در استارتاپ).
+ * کدها حذف نمی‌شوند و فقط وضعیت غیرفعال ثبت می‌شود.
+ */
+export function backfillCollaborationReferralCodeDeactivation(): { deactivated: number } {
+  let deactivated = 0;
+  for (const user of db.users) {
+    if (user.deleted_at) continue;
+    if (user.affiliate_role !== 'agent' && user.affiliate_role !== 'manager') continue;
+    if (disableCollaborationReferralCode(user)) deactivated++;
+  }
+  if (deactivated > 0) db.saveToFile();
+  return { deactivated };
 }
 
 /** جزئیات کامل یک همکار برای پنل ادمین: لیست معرفی‌شده‌ها با وضعیت خرید و پلن */
@@ -312,6 +353,8 @@ export function getColleagueDetails(referrerId: number) {
       display_mobile: user.mobile || null,
       referral_code: summary.referral_code,
       referral_link: summary.referral_link,
+      referral_code_active: summary.referral_code_active,
+      referral_code_disabled_at: summary.referral_code_disabled_at,
     },
     summary: {
       referred_count: summary.referred_count,

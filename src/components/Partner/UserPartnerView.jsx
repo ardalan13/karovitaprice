@@ -64,7 +64,16 @@ export function UserPartnerView() {
     try {
       const notice = localStorage.getItem('karovita_referral_notice');
       if (notice) {
-        setApplyState({ type: 'success', message: notice });
+        let parsed = { type: 'success', message: notice };
+        if (notice.startsWith('{')) {
+          try {
+            const obj = JSON.parse(notice);
+            if (obj?.message) parsed = { type: obj.type === 'error' ? 'error' : 'success', message: obj.message };
+          } catch {
+            /* legacy plain-text notice */
+          }
+        }
+        setApplyState(parsed);
         localStorage.removeItem('karovita_referral_notice');
       }
     } catch {
@@ -114,6 +123,8 @@ export function UserPartnerView() {
 
   const referralCode = data?.referral_code || '';
   const referralLink = data?.referral_link || '';
+  const referralCodeActive = data ? data.referral_code_active !== false : true;
+  const referralCodeDisabled = Boolean(data) && !referralCodeActive;
   const referredUsers = Array.isArray(data?.referred_users) ? data.referred_users : [];
   const affSummary = data?.affiliate_summary || {};
   const affRole = affSummary.effective_role || affSummary.affiliate_role || 'user';
@@ -128,8 +139,9 @@ export function UserPartnerView() {
       <div style={{ marginBottom: '18px' }}>
         <h1 style={{ marginBottom: '6px' }}>همکاری و کسب درآمد</h1>
         <p style={{ margin: 0 }}>
-          کد معرف اختصاصی خود را برای دوستان و همکارانتان بفرستید؛ هر کسی با این کد ثبت‌نام کند، در فهرست زیر ثبت
-          می‌شود.
+          {referralCodeDisabled
+            ? 'سوابق کاربرانی که پیش‌تر با کد همکاری در فروش شما ثبت‌نام کرده‌اند در فهرست زیر محفوظ است.'
+            : 'کد معرف اختصاصی خود را برای دوستان و همکارانتان بفرستید؛ هر کسی با این کد ثبت‌نام کند، در فهرست زیر ثبت می‌شود.'}
         </p>
       </div>
 
@@ -145,10 +157,36 @@ export function UserPartnerView() {
         </div>
       )}
 
+      {referralCodeDisabled && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'flex-start',
+            gap: '10px',
+            marginBottom: '14px',
+            padding: '12px 14px',
+            borderRadius: '10px',
+            border: '1px solid rgba(245, 158, 11, 0.45)',
+            background: 'rgba(245, 158, 11, 0.1)',
+            color: '#92400e',
+            lineHeight: 1.8,
+          }}
+        >
+          <AlertCircle size={18} style={{ flexShrink: 0, marginTop: '3px' }} />
+          <div>
+            <b>کد همکاری در فروش شما غیرفعال شده است.</b>
+            <div style={{ fontSize: '0.88rem', marginTop: '2px' }}>
+              برای معرفی مشتریان جدید از کد معرف نمایندگی خود در پنل نمایندگی استفاده کنید. سوابق معرفی‌های قبلی شما
+              همچنان در همین صفحه محفوظ است.
+            </div>
+          </div>
+        </div>
+      )}
+
       <div className="panel" style={{ marginBottom: '16px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '14px' }}>
           <Gift size={18} />
-          <b>کد معرف شما</b>
+          <b>{referralCodeDisabled ? 'کد معرف همکاری در فروش (غیرفعال)' : 'کد معرف شما'}</b>
         </div>
 
         {loading && !data ? (
@@ -156,13 +194,17 @@ export function UserPartnerView() {
         ) : (
           <div style={{ display: 'grid', gap: '14px' }}>
             <div>
-              <div style={{ fontSize: '0.85rem', opacity: 0.75, marginBottom: '6px' }}>کد معرف</div>
+              <div style={{ fontSize: '0.85rem', opacity: 0.75, marginBottom: '6px' }}>
+                کد معرف {referralCodeDisabled && <span style={{ color: '#b45309', opacity: 1 }}>— غیرفعال</span>}
+              </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                 <code
                   style={{
                     padding: '8px 14px',
                     borderRadius: '8px',
-                    background: 'rgba(59, 130, 246, 0.12)',
+                    background: referralCodeDisabled ? 'rgba(148, 163, 184, 0.16)' : 'rgba(59, 130, 246, 0.12)',
+                    color: referralCodeDisabled ? '#64748b' : undefined,
+                    textDecoration: referralCodeDisabled ? 'line-through' : 'none',
                     fontWeight: 700,
                     letterSpacing: '1px',
                     direction: 'ltr',
@@ -174,7 +216,8 @@ export function UserPartnerView() {
                   type="button"
                   className="btn-secondary"
                   onClick={() => copy(referralCode, 'code')}
-                  disabled={!referralCode}
+                  disabled={!referralCode || referralCodeDisabled}
+                  title={referralCodeDisabled ? 'این کد همکاری در فروش غیرفعال است' : undefined}
                 >
                   {copied === 'code' ? <Check size={15} /> : <Copy size={15} />} کپی کد
                 </button>
@@ -185,23 +228,29 @@ export function UserPartnerView() {
               <div style={{ fontSize: '0.85rem', opacity: 0.75, marginBottom: '6px' }}>
                 <LinkIcon size={13} /> لینک ثبت‌نام با کد شما
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                <input
-                  className="form-input"
-                  style={{ direction: 'ltr', flex: '1 1 280px', minWidth: '220px' }}
-                  value={referralLink || ''}
-                  readOnly
-                  onFocus={(e) => e.target.select()}
-                />
-                <button
-                  type="button"
-                  className="btn-primary"
-                  onClick={() => copy(referralLink, 'link')}
-                  disabled={!referralLink}
-                >
-                  {copied === 'link' ? <Check size={15} /> : <Copy size={15} />} کپی لینک
-                </button>
-              </div>
+              {referralCodeDisabled ? (
+                <div style={{ fontSize: '0.88rem', color: '#64748b' }}>
+                  لینک ثبت‌نام این کد غیرفعال شده است. لینک معرف نمایندگی خود را از پنل نمایندگی کپی و ارسال کنید.
+                </div>
+              ) : (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <input
+                    className="form-input"
+                    style={{ direction: 'ltr', flex: '1 1 280px', minWidth: '220px' }}
+                    value={referralLink || ''}
+                    readOnly
+                    onFocus={(e) => e.target.select()}
+                  />
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    onClick={() => copy(referralLink, 'link')}
+                    disabled={!referralLink}
+                  >
+                    {copied === 'link' ? <Check size={15} /> : <Copy size={15} />} کپی لینک
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         )}

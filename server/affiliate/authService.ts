@@ -1,5 +1,6 @@
 import bcrypt from 'bcryptjs';
 import { db, User, AffiliateRole } from '../db';
+import { isCollaborationReferralCodeDisabled } from './referralCodePolicy';
 
 export type EffectiveAffiliateRole = 'user' | 'pending_agent' | 'agent' | 'manager' | 'admin';
 
@@ -54,6 +55,23 @@ export function isManager(user?: User | null): boolean {
   if (user.role === 'admin') return true;
   return user.affiliate_role === 'manager';
 }
+
+/** غیرفعال‌سازی کد همکاری در فروش پس از نماینده/مدیر شدن (کد حفظ می‌شود) */
+export function disableCollaborationReferralCode(user: User, at = new Date().toISOString()): boolean {
+  let changed = false;
+  if (!user.referral_code_disabled) {
+    user.referral_code_disabled = true;
+    changed = true;
+  }
+  if (!user.referral_code_disabled_at) {
+    user.referral_code_disabled_at = at;
+    changed = true;
+  }
+  if (changed) user.updated_at = at;
+  return changed;
+}
+
+export { isCollaborationReferralCodeDisabled } from './referralCodePolicy';
 
 export interface RegisterAffiliateUserInput {
   full_name: string;
@@ -152,6 +170,8 @@ export function sanitizeUserForAffiliate(user: User) {
     affiliate_role: (user.affiliate_role || 'user') as AffiliateRole,
     effective_role: getEffectiveAffiliateRole(user),
     referral_code: user.referral_code || null,
+    referral_code_active: !isCollaborationReferralCodeDisabled(user),
+    referral_code_disabled_at: user.referral_code_disabled_at || null,
     agent_referral_code: user.agent_referral_code || null,
     sales_manager_code: user.sales_manager_code || null,
     parent_manager_id: user.parent_manager_id || null,

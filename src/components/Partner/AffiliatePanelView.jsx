@@ -14,6 +14,7 @@ import {
   XCircle,
   X,
   ChevronDown,
+  FileText,
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { AgentRequestForm } from './AgentRequestForm';
@@ -21,6 +22,7 @@ import { ManagerUpgradeCard } from './ManagerUpgradeCard';
 import { ManagerTeamView } from './ManagerTeamView';
 import { ContractGateModal } from './ContractGateModal';
 import { WalletTab } from './WalletTab';
+import { CustomerDetailsModal } from './CustomerDetailsModal';
 import './AffiliatePanelView.css';
 
 const formatDate = (d) => {
@@ -92,6 +94,7 @@ export function AffiliatePanelView() {
   const [msg, setMsg] = useState({ type: '', text: '' });
   const [contract, setContract] = useState({ required_level: null, accepted: true, checked: false });
   const [contractModalOpen, setContractModalOpen] = useState(false);
+  const [customerDetailsTarget, setCustomerDetailsTarget] = useState(null);
   const [subView, setSubView] = useState('panel');
 
   // new sale form
@@ -238,6 +241,16 @@ export function AffiliatePanelView() {
 
   return (
     <>
+      {/* پاپ‌آپ جزئیات کامل مشتری معرفی‌شده */}
+      {customerDetailsTarget && (
+        <CustomerDetailsModal
+          agentId={customerDetailsTarget.agentId}
+          customerKey={customerDetailsTarget.customerKey}
+          customerName={customerDetailsTarget.customerName}
+          onClose={() => setCustomerDetailsTarget(null)}
+        />
+      )}
+
       {/* پاپ‌آپ قرارداد — فقط وقتی نماینده یا مدیر فروش است و قرارداد پذیرفته نشده */}
       {contractModalOpen && contract?.required_level && !contract.accepted && (
         <ContractGateModal
@@ -264,7 +277,7 @@ export function AffiliatePanelView() {
             <div>
               <span className="affiliate-panel__referral-label">کد معرف نمایندگی شما</span>
               <code dir="ltr">{agentReferralCode}</code>
-              <span className="affiliate-panel__referral-hint">۴ رقم آخر موبایل شما (در صورت تداخل، ارقام بیشتر)</span>
+              <span className="affiliate-panel__referral-hint">کد معرف تصادفی و یکتای نمایندگی شما</span>
             </div>
             <div className="affiliate-panel__referral-actions">
               <button type="button" className="affiliate-panel__button affiliate-panel__button--secondary" onClick={() => copyToClipboard(agentReferralCode, 'code')}>
@@ -277,6 +290,27 @@ export function AffiliatePanelView() {
           </div>
         )}
       </div>
+
+      {user.referral_code && user.referral_code_active === false && (
+        <div
+          style={{
+            ...alertBox,
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            marginBottom: '12px',
+            background: '#fffbeb',
+            color: '#92400e',
+            border: '1px solid #fde68a',
+          }}
+        >
+          <AlertCircle size={15} style={{ flexShrink: 0 }} />
+          <span>
+            کد همکاری در فروش شما (<code dir="ltr">{user.referral_code}</code>) غیرفعال شده است؛ برای معرفی
+            مشتریان جدید از کد معرف نمایندگی خود استفاده کنید.
+          </span>
+        </div>
+      )}
 
       {msg.text && (
         <div
@@ -503,34 +537,50 @@ export function AffiliatePanelView() {
                                   : null;
                               return (
                                 <div key={cKey} className="affiliate-panel__customer-row">
-                                  <button
-                                    type="button"
-                                    className="affiliate-panel__customer-toggle"
-                                    onClick={() => toggleSetValue(setExpandedCustomers, cKey)}
-                                    aria-expanded={cOpen}
-                                  >
-                                    <ChevronDown size={14} className="affiliate-panel__chevron" />
-                                    <div className="affiliate-panel__customer-meta">
-                                      <div className="affiliate-panel__customer-name">
-                                        {c.name || 'مشتری مهمان'}
-                                        <span dir="ltr" className="affiliate-panel__customer-mobile">{c.mobile}</span>
-                                      </div>
-                                      <div className="affiliate-panel__customer-sub">
-                                        <span>{faNum(c.purchases_count)} خرید</span>
-                                        {c.paid_purchases_count > 0 && (
-                                          <span>{faNum(c.paid_purchases_count)} پرداخت‌شده</span>
-                                        )}
-                                        <span className="affiliate-panel__customer-amount">
-                                          جمع مبالغ پرداختی: <b>{faMoney(c.total_paid_amount)}</b>
-                                        </span>
-                                        {cCommission && (
-                                          <span className="affiliate-panel__customer-commission">
-                                            {faMoney(c.commission_total)} پورسانت
+                                  <div className="affiliate-panel__customer-row-head">
+                                    <button
+                                      type="button"
+                                      className="affiliate-panel__customer-toggle"
+                                      onClick={() => toggleSetValue(setExpandedCustomers, cKey)}
+                                      aria-expanded={cOpen}
+                                    >
+                                      <ChevronDown size={14} className="affiliate-panel__chevron" />
+                                      <div className="affiliate-panel__customer-meta">
+                                        <div className="affiliate-panel__customer-name">
+                                          {c.name || 'مشتری مهمان'}
+                                          <span dir="ltr" className="affiliate-panel__customer-mobile">{c.mobile}</span>
+                                        </div>
+                                        <div className="affiliate-panel__customer-sub">
+                                          <span>{faNum(c.purchases_count)} خرید</span>
+                                          {c.paid_purchases_count > 0 && (
+                                            <span>{faNum(c.paid_purchases_count)} پرداخت‌شده</span>
+                                          )}
+                                          <span className="affiliate-panel__customer-amount">
+                                            جمع مبالغ پرداختی: <b>{faMoney(c.total_paid_amount)}</b>
                                           </span>
-                                        )}
+                                          {cCommission && (
+                                            <span className="affiliate-panel__customer-commission">
+                                              {faMoney(c.commission_total)} پورسانت
+                                            </span>
+                                          )}
+                                        </div>
                                       </div>
-                                    </div>
-                                  </button>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="affiliate-panel__button affiliate-panel__button--secondary affiliate-panel__customer-details-btn"
+                                      onClick={() =>
+                                        setCustomerDetailsTarget({
+                                          agentId: g.agent_id,
+                                          customerKey: c.key,
+                                          customerName: c.name || c.mobile || 'مشتری',
+                                        })
+                                      }
+                                      title="نمایش اطلاعات کامل پروفایل، شرکت، سفارش‌ها و اشتراک‌ها"
+                                    >
+                                      <FileText size={14} /> نمایش اطلاعات
+                                    </button>
+                                  </div>
                                   {cOpen && (
                                     <div className="affiliate-panel__purchases">
                                       {c.registered_at && (

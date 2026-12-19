@@ -76,6 +76,37 @@ function orderAmount(order: Order): number {
   return Math.max(0, Number(order.final_amount ?? order.amount ?? 0) || 0);
 }
 
+/** محاسبه پورسانت قابل مشاهده بیننده برای یک فروش مشخص */
+export function computeCommissionForViewer(
+  txs: WalletTransaction[],
+  viewerId: number,
+  groupAgentId: number
+): { amount: number; status: CommissionStatus; available_at: string | null } {
+  const isSelf = groupAgentId === viewerId;
+  const relevant = txs.filter((t) => {
+    if (t.user_id !== viewerId) return false;
+    if (t.type === 'DIRECT_COMMISSION') return isSelf && !t.source_agent_id;
+    if (t.type === 'MANAGER_COMMISSION') return !isSelf && t.source_agent_id === groupAgentId;
+    if (t.type === 'COMMISSION_REVERSAL') {
+      return isSelf ? !t.source_agent_id : t.source_agent_id === groupAgentId;
+    }
+    return false;
+  });
+  if (relevant.length === 0) return { amount: 0, status: null, available_at: null };
+
+  const net = relevant.reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
+  const positive = relevant.find((t) => t.type === 'DIRECT_COMMISSION' || t.type === 'MANAGER_COMMISSION');
+  if (!positive) return { amount: 0, status: net === 0 ? 'reversed' : null, available_at: null };
+
+  if (net <= 0) return { amount: 0, status: 'reversed', available_at: null };
+  const pending = Boolean(positive.available_at && new Date(positive.available_at).getTime() > Date.now());
+  return {
+    amount: Math.max(0, net),
+    status: pending ? 'pending' : 'settled',
+    available_at: positive.available_at || null,
+  };
+}
+
 export function getReferralOverviewForUser(viewerId: number): ReferralOverview {
   const viewer = db.getUserById(viewerId);
   const role = getEffectiveAffiliateRole(viewer);
@@ -134,30 +165,7 @@ export function getReferralOverviewForUser(viewerId: number): ReferralOverview {
     saleId: number,
     groupAgentId: number
   ): { amount: number; status: CommissionStatus; available_at: string | null } => {
-    const txs = txsBySaleId.get(saleId) || [];
-    const isSelf = groupAgentId === viewer.id;
-    const relevant = txs.filter((t) => {
-      if (t.user_id !== viewer.id) return false;
-      if (t.type === 'DIRECT_COMMISSION') return isSelf && !t.source_agent_id;
-      if (t.type === 'MANAGER_COMMISSION') return !isSelf && t.source_agent_id === groupAgentId;
-      if (t.type === 'COMMISSION_REVERSAL') {
-        return isSelf ? !t.source_agent_id : t.source_agent_id === groupAgentId;
-      }
-      return false;
-    });
-    if (relevant.length === 0) return { amount: 0, status: null, available_at: null };
-
-    const net = relevant.reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
-    const positive = relevant.find((t) => t.type === 'DIRECT_COMMISSION' || t.type === 'MANAGER_COMMISSION');
-    if (!positive) return { amount: 0, status: net === 0 ? 'reversed' : null, available_at: null };
-
-    if (net <= 0) return { amount: 0, status: 'reversed', available_at: null };
-    const pending = Boolean(positive.available_at && new Date(positive.available_at).getTime() > Date.now());
-    return {
-      amount: Math.max(0, net),
-      status: pending ? 'pending' : 'settled',
-      available_at: positive.available_at || null,
-    };
+    return computeCommissionForViewer(txsBySaleId.get(saleId) || [], viewer.id, groupAgentId);
   };
 
   const orderTitle = (order: Order): string => {

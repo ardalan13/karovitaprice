@@ -31,7 +31,10 @@ export interface User {
   referredBy?: number | null;
   // کد معرف اختصاصی هر کاربر (برای همه کاربران ساخته می‌شود)
   referral_code?: string | null;
-  // کد معرف نمایندگی (۴ رقم آخر موبایل؛ در صورت تداخل با ارقام بیشتر)
+  // غیرفعال‌شدن کد همکاری در فروش پس از نماینده/مدیر شدن (خود کد حفظ می‌شود)
+  referral_code_disabled?: boolean;
+  referral_code_disabled_at?: string | null;
+  // کد معرف نمایندگی (تصادفی و یکتا؛ در تاریخچه دائمی رزرو می‌شود)
   agent_referral_code?: string | null;
   // نماینده‌ای که این کاربر با کد معرفِ نمایندگی او ثبت‌نام کرده است
   agent_referred_by?: number | null;
@@ -43,6 +46,23 @@ export interface User {
   sales_manager_code?: string | null;
   affiliate_city?: string | null;
   affiliate_activity?: string | null;
+  // آرشیو دوره‌های آزمایشی حذف‌شده هنگام خرید (برای نمایش سابقه کامل به نماینده)
+  trial_history?: Array<{
+    subscription_id: number;
+    package_id?: number | null;
+    order_id?: number | null;
+    title?: string;
+    source: 'trial';
+    starts_at?: string | null;
+    expires_at?: string | null;
+    created_at?: string | null;
+    module_ids?: string[];
+    user_count?: number | null;
+    billing_period?: string | null;
+    status_at_removal?: string | null;
+    removed_at: string;
+  }>;
+  has_used_trial?: boolean;
   national_id_card_path?: string | null;
   national_id_card_mime?: string | null;
   affiliate_approved_at?: string | null;
@@ -1631,6 +1651,8 @@ class Database {
       onboarding_completed_at: null,
       mobile_verified_at: new Date().toISOString(),
       referredBy: null,
+      referral_code_disabled: false,
+      referral_code_disabled_at: null,
       agent_referral_code: null,
       agent_referred_by: null,
       created_at: new Date().toISOString(),
@@ -2186,6 +2208,31 @@ class Database {
     );
     if (trialSubs.length === 0) return 0;
     const count = trialSubs.length;
+    const u = this.getUserById(userId);
+    if (u) {
+      const history = Array.isArray(u.trial_history) ? [...u.trial_history] : [];
+      const now = new Date().toISOString();
+      for (const s of trialSubs) {
+        if (!history.some(h => Number(h.subscription_id) === Number(s.id))) {
+          history.push({
+            subscription_id: s.id,
+            package_id: s.package_id ?? null,
+            order_id: s.order_id ?? null,
+            title: s.title || 'دوره ۵ روزه کارویتا',
+            source: 'trial',
+            starts_at: s.starts_at || null,
+            expires_at: s.expires_at || null,
+            created_at: s.created_at || null,
+            module_ids: Array.isArray(s.module_ids) ? s.module_ids.map(String) : [],
+            user_count: s.user_count ?? null,
+            billing_period: s.billing_period ?? null,
+            status_at_removal: s.status || null,
+            removed_at: now,
+          });
+        }
+      }
+      u.trial_history = history;
+    }
     const trialSubIds = new Set(trialSubs.map(s => s.id));
     this.orders.forEach(o => {
       if (o.subscription_id && trialSubIds.has(o.subscription_id)) {
@@ -2195,7 +2242,6 @@ class Database {
     this.subscriptions = this.subscriptions.filter(
       s => !(s.user_id === userId && (s.source === 'trial' || s.package_name?.includes('آزمایشی') || s.title?.includes('آزمایشی')))
     );
-    const u = this.getUserById(userId);
     if (u) {
       u.has_used_trial = true;
     }
