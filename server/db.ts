@@ -44,6 +44,8 @@ export interface User {
   parent_manager_id?: number | null;
   // کد معرف اختصاصی جذب نماینده برای مدیران فروش (یکتا، مجزا از سایر کدها)
   sales_manager_code?: string | null;
+  // کدهای قدیمی مدیر فروش (پیش از یکی‌سازی با agent_referral_code) برای حفظ لینک‌های قبلی
+  legacy_sales_manager_codes?: string[] | null;
   affiliate_city?: string | null;
   affiliate_activity?: string | null;
   // آرشیو دوره‌های آزمایشی حذف‌شده هنگام خرید (برای نمایش سابقه کامل به نماینده)
@@ -582,6 +584,8 @@ export interface WalletTransaction {
   /** برای MANAGER_COMMISSION: نماینده‌ای که فروش متعلق به او بود */
   source_agent_id: number | null;
   type: WalletTxType;
+  /** تفکیک پورسانت مستقیم نمایندگی از پورسانت تیمی/مدیریتی (برای تراکنش‌های جدید) */
+  commission_category?: 'direct' | 'team' | null;
   base_amount: number | null;
   percentage_applied: number | null;
   /** مبلغ علامت‌دار: مثبت = واریز، منفی = برداشت یا برگشت */
@@ -1682,8 +1686,12 @@ class Database {
     const mobile = user.mobile;
     const normalizedMobile = String(mobile || '').replace(/\D/g, '').replace(/^98/, '0').replace(/^9(\d{9})$/, '0$1');
 
-    // کد معرف نمایندگی کاربر حذف‌شده برای همیشه رزرو می‌ماند تا به کاربر دیگری داده نشود.
+    // کدهای معرف کاربر حذف‌شده برای همیشه رزرو می‌مانند تا به کاربر دیگری داده نشوند.
     this.rememberAgentReferralCode(user.agent_referral_code);
+    this.rememberAgentReferralCode(user.sales_manager_code);
+    for (const legacyCode of user.legacy_sales_manager_codes || []) {
+      this.rememberAgentReferralCode(legacyCode);
+    }
 
     // 0. پاکسازی کامل تاریخچه نمایندگی:
     //    - فروش‌هایی که این کاربر مشتری آن‌هاست (با موبایل) یا صاحب آن‌هاست (نماینده/مدیر)

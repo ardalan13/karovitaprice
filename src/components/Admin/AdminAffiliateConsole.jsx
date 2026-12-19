@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import { api } from '../../services/api';
 import { AgentFullProfileModal } from './AgentFullProfileModal';
-import { AdminPayoutsTab, CommissionSettingsTab, AssignManagerTab } from './AdminWalletTabs';
+import { AdminPayoutsTab, AdminFinanceReportTab, CommissionSettingsTab, AssignManagerTab } from './AdminWalletTabs';
 
 const formatDate = (d) => {
   if (!d) return '—';
@@ -399,6 +399,7 @@ export function AdminAffiliateConsole() {
     { key: 'tools', label: 'ثبت دستی و CSV', icon: FileUp },
     { key: 'odoo', label: 'پل Odoo API', icon: Plug },
     { key: 'payouts', label: 'تسویه حساب‌ها', count: stats?.pending_payouts_count ?? 0, icon: Wallet },
+    { key: 'finance', label: 'گزارش مالی و تسویه', icon: BarChart3 },
     { key: 'commission', label: 'تنظیمات پورسانت', icon: Settings },
     { key: 'assign', label: 'مدیر فروش نمایندگان', icon: GitBranch },
   ];
@@ -680,7 +681,7 @@ export function AdminAffiliateConsole() {
                         </td>
                         <td style={td} dir="ltr">{r.national_code || '—'}</td>
                         <td style={td} dir="ltr">{r.referral_code || '—'}</td>
-                        <td style={td} dir="ltr">{r.affiliate_role === 'manager' ? (r.sales_manager_code || '—') : '—'}</td>
+                        <td style={td} dir="ltr">{r.affiliate_role === 'manager' ? (r.agent_referral_code || r.sales_manager_code || '—') : '—'}</td>
                         <td style={td}>{r.parent_manager_name || '—'}</td>
                         <td style={td}>{faNum(r.total_referrals || 0)} (در انتظار: {faNum(r.pending_referrals || 0)})</td>
                         <td style={td}>{faNum(r.verified_customers_count || 0)}</td>
@@ -811,6 +812,7 @@ export function AdminAffiliateConsole() {
       )}
 
       {tab === 'payouts' && <AdminPayoutsTab onFlash={walletFlash} refreshRef={walletRefresh} />}
+      {tab === 'finance' && <AdminFinanceReportTab onFlash={walletFlash} refreshRef={walletRefresh} />}
       {tab === 'commission' && <CommissionSettingsTab onFlash={flash} refreshRef={walletRefresh} />}
       {tab === 'assign' && <AssignManagerTab onFlash={flash} refreshRef={walletRefresh} />}
       </section>

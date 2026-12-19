@@ -14,13 +14,61 @@ import { emitUserNotification } from '../notificationService';
    - آزادسازی فوری فقط برای ادمین/مدیر پروژه به‌منظور تست.
 ============================================================ */
 
+export type CommissionCategory = 'direct' | 'team';
+
 export interface WalletSummary {
   available_balance: number;
   pending_balance: number;
   locked_balance: number;
   total_earned: number;
   total_withdrawn: number;
+  direct_commission_total: number;
+  team_commission_total: number;
+  direct_reversal_total: number;
+  team_reversal_total: number;
   commission: ReturnType<typeof getCommissionSettings>;
+}
+
+/**
+ * تفکیک نوع پورسانت مستقیم (نمایندگی) از تیمی (مدیر فروش).
+ * برای تراکنش‌های قدیمی که commission_category ندارند از نوع/منبع تراکنش استنتاج می‌شود.
+ */
+export function commissionCategoryForTransaction(
+  t: Pick<WalletTransaction, 'type' | 'source_agent_id' | 'commission_category'>,
+): CommissionCategory | null {
+  if (t.commission_category === 'direct' || t.commission_category === 'team') return t.commission_category;
+  if (t.type === 'DIRECT_COMMISSION') return 'direct';
+  if (t.type === 'MANAGER_COMMISSION') return 'team';
+  if (t.type === 'COMMISSION_REVERSAL') return t.source_agent_id ? 'team' : 'direct';
+  return null;
+}
+
+export function walletTransactionTypeLabel(
+  t: Pick<WalletTransaction, 'type' | 'source_agent_id' | 'commission_category'>,
+): string {
+  const category = commissionCategoryForTransaction(t);
+  switch (t.type) {
+    case 'DIRECT_COMMISSION':
+      return 'پورسانت فروش مستقیم نمایندگی';
+    case 'MANAGER_COMMISSION':
+      return 'پورسانت تیمی مدیر فروش';
+    case 'COMMISSION_REVERSAL':
+      return category === 'team'
+        ? 'برگشت پورسانت تیمی مدیر فروش'
+        : category === 'direct'
+          ? 'برگشت پورسانت مستقیم نمایندگی'
+          : 'برگشت پورسانت';
+    case 'WITHDRAWAL_LOCK':
+      return 'بلوکه‌شده برای تسویه';
+    case 'WITHDRAWAL_COMPLETED':
+      return 'تسویه پرداخت‌شده';
+    case 'WITHDRAWAL_REFUND':
+      return 'بازگشت وجه درخواست تسویه';
+    case 'MANUAL_ADJUSTMENT':
+      return 'تنظیم دستی';
+    default:
+      return t.type;
+  }
 }
 
 function nowIso(): string {
@@ -80,12 +128,30 @@ export function getWalletSummary(userId: number): WalletSummary {
   maturePendingCommissions();
   const wallet = getOrCreateWallet(userId);
   const settings = getCommissionSettings();
+  let directCommissionTotal = 0;
+  let teamCommissionTotal = 0;
+  let directReversalTotal = 0;
+  let teamReversalTotal = 0;
+  for (const t of db.walletTransactions) {
+    if (t.wallet_id !== wallet.id && t.user_id !== userId) continue;
+    const category = commissionCategoryForTransaction(t);
+    if (t.type === 'DIRECT_COMMISSION' && category === 'direct') directCommissionTotal += Number(t.amount) || 0;
+    else if (t.type === 'MANAGER_COMMISSION' && category === 'team') teamCommissionTotal += Number(t.amount) || 0;
+    else if (t.type === 'COMMISSION_REVERSAL') {
+      if (category === 'team') teamReversalTotal += Math.abs(Number(t.amount) || 0);
+      else if (category === 'direct') directReversalTotal += Math.abs(Number(t.amount) || 0);
+    }
+  }
   return {
     available_balance: wallet.available_balance,
     pending_balance: wallet.pending_balance,
     locked_balance: wallet.locked_balance,
     total_earned: wallet.total_earned,
     total_withdrawn: wallet.total_withdrawn,
+    direct_commission_total: directCommissionTotal,
+    team_commission_total: teamCommissionTotal,
+    direct_reversal_total: directReversalTotal,
+    team_reversal_total: teamReversalTotal,
     commission: settings,
   };
 }
@@ -103,6 +169,8 @@ export function listWalletTransactions(userId: number, limit = 100) {
       return {
         id: t.id,
         type: t.type,
+        type_label: walletTransactionTypeLabel(t),
+        commission_category: commissionCategoryForTransaction(t),
         amount: t.amount,
         percentage_applied: t.percentage_applied,
         base_amount: t.base_amount,
@@ -175,6 +243,7 @@ export function settleCommissionsForSale(
           sale_id: sale.id,
           source_agent_id: null,
           type: 'DIRECT_COMMISSION',
+          commission_category: 'direct',
           base_amount: amount,
           percentage_applied: agentBasisPoints / 100,
           amount: directAmount,
@@ -211,6 +280,7 @@ export function settleCommissionsForSale(
               sale_id: sale.id,
               source_agent_id: sale.agent_id,
               type: 'MANAGER_COMMISSION',
+              commission_category: 'team',
               base_amount: amount,
               percentage_applied: managerBasisPoints / 100,
               amount: managerAmount,
@@ -277,6 +347,7 @@ export function reverseCommissionsForSale(sale: { id: number; agent_id: number; 
         sale_id: sale.id,
         source_agent_id: tx.source_agent_id,
         type: 'COMMISSION_REVERSAL',
+        commission_category: commissionCategoryForTransaction(tx),
         base_amount: amount,
         percentage_applied: tx.percentage_applied,
         amount: -Math.abs(tx.amount),
@@ -590,4 +661,156 @@ export function reviewPayoutRequest(
   } catch {
     return { ok: false, code: 'SERVER_ERROR', error: 'خطای سیستمی در بررسی درخواست تسویه.' };
   }
+}
+
+
+export interface AdminFinanceReportSummary {
+  users_count: number;
+  direct_commission_total: number;
+  team_commission_total: number;
+  direct_reversal_total: number;
+  team_reversal_total: number;
+  total_earned: number;
+  total_withdrawn: number;
+  available_balance: number;
+  pending_balance: number;
+  locked_balance: number;
+  pending_payouts_amount: number;
+  pending_payouts_count: number;
+  paid_payouts_amount: number;
+  paid_payouts_count: number;
+}
+
+export interface AdminFinanceReportRow {
+  user_id: number;
+  full_name: string;
+  mobile: string | null;
+  role: string;
+  effective_role: string;
+  sales_manager_code: string | null;
+  direct_commission_total: number;
+  team_commission_total: number;
+  direct_reversal_total: number;
+  team_reversal_total: number;
+  total_earned: number;
+  total_withdrawn: number;
+  available_balance: number;
+  pending_balance: number;
+  locked_balance: number;
+  pending_payouts_amount: number;
+  pending_payouts_count: number;
+  paid_payouts_amount: number;
+  paid_payouts_count: number;
+}
+
+/** گزارش مالی/تسویه ادمین: تفکیک پورسانت مستقیم نمایندگی از پورسانت تیمی مدیر فروش */
+export function getAdminFinanceReport(): {
+  generated_at: string;
+  summary: AdminFinanceReportSummary;
+  rows: AdminFinanceReportRow[];
+} {
+  maturePendingCommissions();
+  const walletByUser = new Map(db.wallets.map((w) => [Number(w.user_id), w]));
+  const txByUser = new Map<number, WalletTransaction[]>();
+  for (const t of db.walletTransactions) {
+    const uid = Number(t.user_id);
+    const list = txByUser.get(uid) || [];
+    list.push(t);
+    txByUser.set(uid, list);
+  }
+  const payoutsByUser = new Map<number, PayoutRequestRecord[]>();
+  for (const p of db.payoutRequests) {
+    const uid = Number(p.user_id);
+    const list = payoutsByUser.get(uid) || [];
+    list.push(p);
+    payoutsByUser.set(uid, list);
+  }
+
+  const targetUsers = db.users.filter((u) => {
+    if (u.deleted_at) return false;
+    if (u.affiliate_role === 'agent' || u.affiliate_role === 'manager') return true;
+    if (walletByUser.has(u.id) || txByUser.has(u.id) || payoutsByUser.has(u.id)) return true;
+    return false;
+  });
+
+  const rows: AdminFinanceReportRow[] = targetUsers.map((u) => {
+    const wallet = walletByUser.get(u.id);
+    const txs = txByUser.get(u.id) || [];
+    const payouts = payoutsByUser.get(u.id) || [];
+    let directCommissionTotal = 0;
+    let teamCommissionTotal = 0;
+    let directReversalTotal = 0;
+    let teamReversalTotal = 0;
+    for (const t of txs) {
+      const category = commissionCategoryForTransaction(t);
+      if (t.type === 'DIRECT_COMMISSION' && category === 'direct') directCommissionTotal += Number(t.amount) || 0;
+      else if (t.type === 'MANAGER_COMMISSION' && category === 'team') teamCommissionTotal += Number(t.amount) || 0;
+      else if (t.type === 'COMMISSION_REVERSAL') {
+        if (category === 'team') teamReversalTotal += Math.abs(Number(t.amount) || 0);
+        else if (category === 'direct') directReversalTotal += Math.abs(Number(t.amount) || 0);
+      }
+    }
+    const pendingPayouts = payouts.filter((p) => p.status === 'pending');
+    const paidPayouts = payouts.filter((p) => p.status === 'paid');
+    return {
+      user_id: u.id,
+      full_name: [u.first_name, u.last_name].filter(Boolean).join(' ') || u.name || u.mobile,
+      mobile: u.mobile || null,
+      role: u.role || 'user',
+      effective_role: u.role === 'admin' ? 'admin' : (u.affiliate_role || 'user'),
+      sales_manager_code:
+        u.affiliate_role === 'manager'
+          ? (u.agent_referral_code || u.sales_manager_code || null)
+          : (u.sales_manager_code || null),
+      direct_commission_total: directCommissionTotal,
+      team_commission_total: teamCommissionTotal,
+      direct_reversal_total: directReversalTotal,
+      team_reversal_total: teamReversalTotal,
+      total_earned: Number(wallet?.total_earned || 0),
+      total_withdrawn: Number(wallet?.total_withdrawn || 0),
+      available_balance: Number(wallet?.available_balance || 0),
+      pending_balance: Number(wallet?.pending_balance || 0),
+      locked_balance: Number(wallet?.locked_balance || 0),
+      pending_payouts_amount: pendingPayouts.reduce((sum, p) => sum + Number(p.amount || 0), 0),
+      pending_payouts_count: pendingPayouts.length,
+      paid_payouts_amount: paidPayouts.reduce((sum, p) => sum + Number(p.amount || 0), 0),
+      paid_payouts_count: paidPayouts.length,
+    };
+  }).sort((a, b) =>
+    (b.direct_commission_total + b.team_commission_total) - (a.direct_commission_total + a.team_commission_total)
+  );
+
+  const summary = rows.reduce<AdminFinanceReportSummary>((acc, row) => ({
+    users_count: acc.users_count + 1,
+    direct_commission_total: acc.direct_commission_total + row.direct_commission_total,
+    team_commission_total: acc.team_commission_total + row.team_commission_total,
+    direct_reversal_total: acc.direct_reversal_total + row.direct_reversal_total,
+    team_reversal_total: acc.team_reversal_total + row.team_reversal_total,
+    total_earned: acc.total_earned + row.total_earned,
+    total_withdrawn: acc.total_withdrawn + row.total_withdrawn,
+    available_balance: acc.available_balance + row.available_balance,
+    pending_balance: acc.pending_balance + row.pending_balance,
+    locked_balance: acc.locked_balance + row.locked_balance,
+    pending_payouts_amount: acc.pending_payouts_amount + row.pending_payouts_amount,
+    pending_payouts_count: acc.pending_payouts_count + row.pending_payouts_count,
+    paid_payouts_amount: acc.paid_payouts_amount + row.paid_payouts_amount,
+    paid_payouts_count: acc.paid_payouts_count + row.paid_payouts_count,
+  }), {
+    users_count: 0,
+    direct_commission_total: 0,
+    team_commission_total: 0,
+    direct_reversal_total: 0,
+    team_reversal_total: 0,
+    total_earned: 0,
+    total_withdrawn: 0,
+    available_balance: 0,
+    pending_balance: 0,
+    locked_balance: 0,
+    pending_payouts_amount: 0,
+    pending_payouts_count: 0,
+    paid_payouts_amount: 0,
+    paid_payouts_count: 0,
+  });
+
+  return { generated_at: nowIso(), summary, rows };
 }

@@ -9,7 +9,7 @@ import { applySecurityHeaders } from './server/securityHeaders';
 import { globalApiLimiter } from './server/rateLimiters';
 import { getHealthStatus } from './server/healthCheck';
 import { startNotificationScheduler } from './server/notificationScheduler';
-import { backfillAgentReferralCodes, migrateLegacyAgentAttributions } from './server/affiliate/hierarchyService';
+import { backfillAgentReferralCodes, migrateLegacyAgentAttributions, reconcileManagerTeamAttributions } from './server/affiliate/hierarchyService';
 import { backfillSalesManagerCodes } from './server/affiliate/managerCodeService';
 import { backfillCollaborationReferralCodeDeactivation } from './server/referralService';
 import { dedupeNationalCodes } from './server/nationalCodeService';
@@ -18,21 +18,21 @@ async function startServer() {
   initServerLogger();
 
   try {
+    const { assigned, total, aliases } = backfillSalesManagerCodes();
+    if (assigned > 0 || aliases > 0) {
+      console.log(`[DB Migration] sales manager codes unified: assigned ${assigned}/${total}, legacy aliases ${aliases}`);
+    }
+  } catch (err: any) {
+    console.warn('[DB Migration] sales manager code backfill failed:', err?.message || err);
+  }
+
+  try {
     const { assigned, total } = backfillAgentReferralCodes();
     if (assigned > 0) {
       console.log(`[DB Migration] agent referral codes assigned: ${assigned}/${total}`);
     }
   } catch (err: any) {
     console.warn('[DB Migration] agent referral code backfill failed:', err?.message || err);
-  }
-
-  try {
-    const { assigned, total } = backfillSalesManagerCodes();
-    if (assigned > 0) {
-      console.log(`[DB Migration] sales manager codes assigned: ${assigned}/${total}`);
-    }
-  } catch (err: any) {
-    console.warn('[DB Migration] sales manager code backfill failed:', err?.message || err);
   }
 
   try {
@@ -51,6 +51,15 @@ async function startServer() {
     }
   } catch (err: any) {
     console.warn('[DB Migration] legacy agent attribution migration failed:', err?.message || err);
+  }
+
+  try {
+    const { linked, deduped } = reconcileManagerTeamAttributions();
+    if (linked > 0 || deduped > 0) {
+      console.log(`[DB Migration] manager team attributions reconciled: linked ${linked}, deduped ${deduped}`);
+    }
+  } catch (err: any) {
+    console.warn('[DB Migration] manager team attribution reconciliation failed:', err?.message || err);
   }
 
   try {

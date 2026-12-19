@@ -1,7 +1,7 @@
 import { db, AffiliateApplication, AffiliateApplicationType } from '../db';
 import { getEffectiveAffiliateRole, normalizeIranMobile, normalizeNationalCode, isValidIranianNationalCode, isCollaborationReferralCodeDisabled } from './authService';
 import { countDistinctVerifiedCustomers, getDistinctVerifiedSalesForAgent } from './salesService';
-import { findActiveSalesManagerByCode } from './managerCodeService';
+import { findActiveSalesManagerByCode, salesManagerCanonicalCode } from './managerCodeService';
 import { getReferredUsers, countReferredPaidOrders } from '../referralService';
 import { findNationalCodeConflict, NATIONAL_CODE_TAKEN_MESSAGE } from '../nationalCodeService';
 import { STANDARD_REJECTION_REASONS, getRejectionLabel } from './rejectionReasons';
@@ -157,7 +157,7 @@ export function submitAgentRequest(
     city,
     activity_field: activityField,
     description,
-    sales_manager_code: rawManagerCode ? rawManagerCode.toUpperCase() : null,
+    sales_manager_code: salesManagerId ? (salesManagerCanonicalCode(db.getUserById(salesManagerId)) || rawManagerCode.toUpperCase()) : null,
     sales_manager_id: salesManagerId,
     created_at: now,
     updated_at: now,
@@ -313,7 +313,9 @@ export function getAffiliateDashboardSummary(userId: number) {
     affiliate_role: user.affiliate_role || 'user',
     referral_code: user.referral_code || null,
     referral_code_active: !isCollaborationReferralCodeDisabled(user),
-    sales_manager_code: user.sales_manager_code || null,
+    sales_manager_code: effectiveRole === 'manager'
+      ? (user.agent_referral_code || user.sales_manager_code || null)
+      : (user.sales_manager_code || null),
     parent_manager_id: user.parent_manager_id || null,
     referred_count: referredCount,
     progress: {

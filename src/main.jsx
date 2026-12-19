@@ -1467,13 +1467,13 @@ function Shell({ admin = false, tab, setTab, children, name, role, affiliateRole
       ['support', 'مدیریت تیکت‌های پشتیبانی', Headphones],
       ['partners', 'همکاری و کسب درآمد', Award],
       ...(isAgentPlus ? [['affiliate', 'پنل نمایندگی', Users]] : []),
-      ...(isManagerPlus ? [['affiliate-team', 'تیم فروش من', Network]] : []),
+      ...(isManagerPlus ? [['affiliate-team', 'پنل مدیر فروش', Network]] : []),
       ...(isManagerPlus ? [['affiliate-finance', 'گزارش مالی و تسویه‌حساب', CreditCard]] : []),
       ['profile', 'تنظیمات حساب', Settings],
     ] : [
       ...userNav.slice(0, 3),
       ...(isAgentPlus ? [['affiliate', 'پنل نمایندگی', Users]] : []),
-      ...(isManagerPlus ? [['affiliate-team', 'تیم فروش من', Network]] : []),
+      ...(isManagerPlus ? [['affiliate-team', 'پنل مدیر فروش', Network]] : []),
       ...(isManagerPlus ? [['affiliate-finance', 'گزارش مالی و تسویه‌حساب', CreditCard]] : []),
       ...userNav.slice(3),
     ]

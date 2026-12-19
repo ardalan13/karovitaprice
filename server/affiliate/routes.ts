@@ -13,7 +13,7 @@ import {
 } from './authService';
 import { assignParentManager, getManagerTeam } from './hierarchyService';
 import { getManagerTeamAgentFullInfo } from './managerTeamService';
-import { findActiveSalesManagerByCode, salesManagerPublicSummary } from './managerCodeService';
+import { findActiveSalesManagerByCode, salesManagerCanonicalCode, salesManagerPublicSummary } from './managerCodeService';
 import {
   submitAgentRequest,
   submitManagerUpgradeRequest,
@@ -61,6 +61,7 @@ import {
   reviewPayoutRequest,
   releasePendingCommissionsForWallet,
   releasePendingForSale,
+  getAdminFinanceReport,
 } from './walletService';
 import { AffiliateContractLevel } from '../db';
 import { getClientIp, getUserAgent } from '../auditLogger';
@@ -460,7 +461,7 @@ export function createAffiliateRouter(
       });
     }
     const team = getManagerTeam(user.id);
-    return res.json({ count: team.length, team, my_code: user.sales_manager_code || null });
+    return res.json({ count: team.length, team, my_code: salesManagerCanonicalCode(user) });
   });
 
   // اطلاعات کامل یک نماینده زیرمجموعه (تیم من) + مشتریان و اشتراک‌های آن‌ها
@@ -707,6 +708,10 @@ export function createAffiliateRouter(
     }
     db.saveToFile();
     return res.json({ message: 'تنظیمات پورسانت ذخیره شد.', commission: getCommissionSettings() });
+  });
+
+  router.get('/admin/finance-report', authMiddleware, adminMiddleware, (_req: Request, res: Response) => {
+    return res.json(getAdminFinanceReport());
   });
 
   router.get('/admin/payouts', authMiddleware, adminMiddleware, (req: Request, res: Response) => {

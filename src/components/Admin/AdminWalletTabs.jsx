@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { RefreshCw, CheckCircle2, XCircle, Wallet, Settings, Users } from 'lucide-react';
+import { RefreshCw, CheckCircle2, XCircle, Wallet, Settings, Users, BarChart3, Search } from 'lucide-react';
 import { api } from '../../services/api';
 
 const faNum = (n) => Number(n || 0).toLocaleString('fa-IR');
@@ -351,6 +351,163 @@ export function AssignManagerTab({ onFlash, refreshRef }) {
           </table>
         </div>
       )}
+    </div>
+  );
+}
+
+const ROLE_LABELS = {
+  agent: 'نماینده فروش',
+  manager: 'مدیر فروش',
+  pending_agent: 'در انتظار تایید',
+  user: 'کاربر عادی',
+  admin: 'مدیر سیستم',
+};
+
+export function AdminFinanceReportTab({ onFlash, refreshRef }) {
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [search, setSearch] = useState('');
+  const requestId = useRef(0);
+
+  const load = useCallback(async () => {
+    const id = ++requestId.current;
+    setLoading(true);
+    try {
+      const res = await api('/admin/finance-report');
+      if (id === requestId.current) setData(res || null);
+    } catch (e) {
+      if (id === requestId.current) onFlash?.('error', e.message || 'دریافت گزارش مالی انجام نشد.');
+    } finally {
+      if (id === requestId.current) setLoading(false);
+    }
+  }, [onFlash]);
+
+  React.useImperativeHandle(refreshRef, () => load, [load]);
+  useEffect(() => { load(); }, [load]);
+
+  const summary = data?.summary || {};
+  const allRows = Array.isArray(data?.rows) ? data.rows : [];
+  const q = search.trim().toLowerCase();
+  const rows = q
+    ? allRows.filter((r) =>
+        [r.full_name, r.mobile, r.sales_manager_code, r.effective_role, ROLE_LABELS[r.effective_role]]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase()
+          .includes(q)
+      )
+    : allRows;
+
+  const statCards = [
+    { label: 'پورسانت مستقیم نمایندگی', value: faMoney(summary.direct_commission_total || 0), color: '#166534' },
+    { label: 'پورسانت تیمی مدیران فروش', value: faMoney(summary.team_commission_total || 0), color: '#6d28d9' },
+    { label: 'کل برگشت پورسانت', value: faMoney((summary.direct_reversal_total || 0) + (summary.team_reversal_total || 0)), color: '#b91c1c' },
+    { label: 'کل درآمد کسب‌شده', value: faMoney(summary.total_earned || 0), color: '#0369a1' },
+    { label: 'تسویه پرداخت‌شده', value: faMoney(summary.total_withdrawn || 0), color: '#15803d' },
+    { label: 'در انتظار دوره ۱۴ روزه', value: faMoney(summary.pending_balance || 0), color: '#b45309' },
+    { label: 'موجودی قابل برداشت (مجموع)', value: faMoney(summary.available_balance || 0), color: '#0f766e' },
+    { label: 'در انتظار بررسی تسویه', value: `${faMoney(summary.pending_payouts_amount || 0)} (${faNum(summary.pending_payouts_count || 0)} درخواست)`, color: '#7c3aed' },
+  ];
+
+  return (
+    <div style={{ display: 'grid', gap: 14 }}>
+      <div style={card}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+            <BarChart3 size={20} color="#0284c7" />
+            <div>
+              <h3 style={{ margin: 0, fontSize: 15 }}>گزارش مالی و تسویه نمایندگان</h3>
+              <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 3 }}>
+                تفکیک پورسانت فروش مستقیم نمایندگی از پورسانت تیمی مدیران فروش و وضعیت تسویه‌ها
+              </div>
+            </div>
+          </div>
+          <button type="button" style={btnGhost} onClick={load} disabled={loading}>
+            <RefreshCw size={13} style={{ verticalAlign: 'middle', marginLeft: 4 }} /> بروزرسانی
+          </button>
+        </div>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10 }}>
+          {statCards.map((item) => (
+            <div key={item.label} style={{ border: '1px solid var(--border-color)', borderRadius: 12, padding: '10px 12px', background: 'var(--bg-surface-subtle)' }}>
+              <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginBottom: 5 }}>{item.label}</div>
+              <div style={{ fontSize: 13.5, fontWeight: 800, color: item.color }}>{item.value}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div style={card}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
+          <div style={{ position: 'relative', flex: '1 1 240px', maxWidth: 340 }}>
+            <Search size={15} style={{ position: 'absolute', top: '50%', right: 10, transform: 'translateY(-50%)', color: 'var(--text-secondary)' }} />
+            <input
+              style={{ ...inputStyle, paddingRight: 34 }}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="جست‌وجوی نام، موبایل یا کد معرف…"
+              aria-label="جست‌وجو در گزارش مالی"
+            />
+          </div>
+          <span style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
+            {faNum(rows.length)} کاربر از {faNum(allRows.length)}
+          </span>
+        </div>
+
+        {loading ? (
+          <p style={{ color: 'var(--text-secondary)' }}>در حال دریافت گزارش مالی…</p>
+        ) : rows.length === 0 ? (
+          <p style={{ color: 'var(--text-secondary)' }}>داده‌ای برای نمایش وجود ندارد.</p>
+        ) : (
+          <div style={{ overflowX: 'auto' }}>
+            <table style={tableStyle}>
+              <thead>
+                <tr>
+                  <th style={th}>کاربر</th>
+                  <th style={th}>نقش</th>
+                  <th style={th}>پورسانت مستقیم</th>
+                  <th style={th}>پورسانت تیمی</th>
+                  <th style={th}>برگشت پورسانت</th>
+                  <th style={th}>کل درآمد</th>
+                  <th style={th}>قابل برداشت</th>
+                  <th style={th}>در انتظار دوره</th>
+                  <th style={th}>تسویه / در انتظار</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.user_id}>
+                    <td style={td}>
+                      <div style={{ fontWeight: 700 }}>{r.full_name || `کاربر #${r.user_id}`}</div>
+                      <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', direction: 'ltr', textAlign: 'right' }}>{r.mobile || '—'}</div>
+                      {r.sales_manager_code ? <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>کد مدیر: <span dir="ltr">{r.sales_manager_code}</span></div> : null}
+                    </td>
+                    <td style={td}>{ROLE_LABELS[r.effective_role] || r.effective_role || '—'}</td>
+                    <td style={{ ...td, color: '#166534', fontWeight: 600 }}>{faMoney(r.direct_commission_total)}</td>
+                    <td style={{ ...td, color: '#6d28d9', fontWeight: 600 }}>{faMoney(r.team_commission_total)}</td>
+                    <td style={{ ...td, color: (r.direct_reversal_total + r.team_reversal_total) > 0 ? '#b91c1c' : 'var(--text-secondary)' }}>
+                      {r.direct_reversal_total + r.team_reversal_total > 0
+                        ? `مستقیم ${faMoney(r.direct_reversal_total)} / تیمی ${faMoney(r.team_reversal_total)}`
+                        : '—'}
+                    </td>
+                    <td style={{ ...td, fontWeight: 700 }}>{faMoney(r.total_earned)}</td>
+                    <td style={td}>{faMoney(r.available_balance)}</td>
+                    <td style={td}>{faMoney(r.pending_balance)}</td>
+                    <td style={td}>
+                      <div>تسویه‌شده: {faMoney(r.total_withdrawn)}</div>
+                      <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                        {r.pending_payouts_count > 0
+                          ? `در انتظار: ${faMoney(r.pending_payouts_amount)} (${faNum(r.pending_payouts_count)})`
+                          : `پرداخت‌شده: ${faNum(r.paid_payouts_count)} درخواست`}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

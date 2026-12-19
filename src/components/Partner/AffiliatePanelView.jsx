@@ -122,9 +122,10 @@ export function AffiliatePanelView() {
       if (c && c.required_level) {
         const needAccept = !c.accepted;
         setContract({ required_level: c.required_level, accepted: !needAccept, checked: true });
-        if (needAccept) setContractModalOpen(true);
+        setContractModalOpen(needAccept && c.required_level === 'agent');
       } else {
         setContract({ required_level: null, accepted: true, checked: true });
+        setContractModalOpen(false);
       }
       setError('');
     } catch (err) {
@@ -254,10 +255,10 @@ export function AffiliatePanelView() {
         />
       )}
 
-      {/* پاپ‌آپ قرارداد — فقط وقتی نماینده یا مدیر فروش است و قرارداد پذیرفته نشده */}
-      {contractModalOpen && contract?.required_level && !contract.accepted && (
+      {/* پاپ‌آپ قرارداد نمایندگی (سطح ۱)؛ قرارداد مدیر فروش در «پنل مدیر فروش» است */}
+      {contractModalOpen && contract?.required_level === 'agent' && !contract.accepted && (
         <ContractGateModal
-          level={contract.required_level}
+          level="agent"
           onAccepted={() => {
             setContractModalOpen(false);
             load();
@@ -278,9 +279,9 @@ export function AffiliatePanelView() {
         {isAgent && agentReferralCode && (
           <div className="affiliate-panel__referral">
             <div>
-              <span className="affiliate-panel__referral-label">کد معرف نمایندگی شما</span>
+              <span className="affiliate-panel__referral-label">{role === 'manager' ? 'کد معرف یکپارچه مدیر فروش' : 'کد معرف نمایندگی شما'}</span>
               <code dir="ltr">{agentReferralCode}</code>
-              <span className="affiliate-panel__referral-hint">کد معرف تصادفی و یکتای نمایندگی شما</span>
+              <span className="affiliate-panel__referral-hint">{role === 'manager' ? 'یک کد برای دعوت مشتری مستقیم و جذب نماینده زیرمجموعه' : 'کد معرف تصادفی و یکتای نمایندگی شما'}</span>
             </div>
             <div className="affiliate-panel__referral-actions">
               <button type="button" className="affiliate-panel__button affiliate-panel__button--secondary" onClick={() => copyToClipboard(agentReferralCode, 'code')}>
@@ -312,6 +313,34 @@ export function AffiliatePanelView() {
             کد همکاری در فروش شما (<code dir="ltr">{user.referral_code}</code>) غیرفعال شده است؛ برای معرفی
             مشتریان جدید از کد معرف نمایندگی خود استفاده کنید.
           </span>
+        </div>
+      )}
+
+      {isManager && contract?.required_level === 'manager' && !contract.accepted && (
+        <div
+          style={{
+            ...alertBox,
+            display: 'flex',
+            alignItems: 'center',
+            gap: '10px',
+            flexWrap: 'wrap',
+            marginBottom: '12px',
+            background: '#fffbeb',
+            color: '#92400e',
+            border: '1px solid #fde68a',
+          }}
+        >
+          <AlertCircle size={16} style={{ flexShrink: 0 }} />
+          <span style={{ flex: '1 1 260px' }}>
+            قرارداد مدیریت فروش (سطح ۲) هنوز پذیرفته نشده است؛ متن و پذیرش آن در «پنل مدیر فروش» قرار دارد.
+          </span>
+          <button
+            type="button"
+            className="affiliate-panel__button affiliate-panel__button--primary"
+            onClick={() => { window.location.href = '/dashboard?tab=affiliate-team'; }}
+          >
+            رفتن به پنل مدیر فروش
+          </button>
         </div>
       )}
 

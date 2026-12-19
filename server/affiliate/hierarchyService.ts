@@ -1,6 +1,7 @@
 import { db, User } from '../db';
 import { disableCollaborationReferralCode, sanitizeUserForAffiliate } from './authService';
 import { generateRandomAgentReferralCode } from './agentCodeLib';
+import { collectManagerCodes } from './managerCodeLib';
 
 /**
  * مجموعه کدهای استفاده‌شده در همه فضاهای نام (کد همکاری، کد معرف نمایندگی،
@@ -13,7 +14,7 @@ function collectUsedCodes(excludeUserId?: number): Set<string> {
     if (excludeUserId && u.id === excludeUserId) continue;
     if (u.referral_code) used.add(u.referral_code.toUpperCase());
     if (u.agent_referral_code) used.add(u.agent_referral_code.toUpperCase());
-    if (u.sales_manager_code) used.add(u.sales_manager_code.toUpperCase());
+    for (const managerCode of collectManagerCodes(u)) used.add(managerCode);
   }
   for (const code of db.agentReferralCodeHistory || []) {
     const normalized = String(code || '').trim().toUpperCase();
@@ -41,7 +42,7 @@ export function ensureAgentReferralCode(user: User): string {
   }
   const used = collectUsedCodes(user.id);
   if (user.referral_code) used.add(user.referral_code.toUpperCase());
-  if (user.sales_manager_code) used.add(user.sales_manager_code.toUpperCase());
+  for (const managerCode of collectManagerCodes(user)) used.add(managerCode);
   const code = generateRandomAgentReferralCode((candidate) => used.has(candidate));
   if (!code) {
     throw new Error(`تولید کد معرف نمایندگی برای کاربر ${user.id} ممکن نشد.`);
@@ -116,6 +117,46 @@ export function migrateLegacyAgentAttributions(): { moved: number } {
   db.appliedMigrations = { ...(db.appliedMigrations || {}), legacy_agent_attributions_v1: true };
   db.saveToFile();
   return { moved };
+}
+
+/**
+ * همگام‌سازی یک‌باره روابط قدیمی:
+ * - اگر نماینده‌ای با کد مدیر فروش ثبت‌نام کرده (agent_referred_by) ولی parent_manager_id ندارد،
+ *   به تیم همان مدیر متصل می‌شود.
+ * - اگر agent_referred_by با parent_manager_id یکی باشد (انتساب تکراری)، حذف می‌شود.
+ */
+export function reconcileManagerTeamAttributions(): { linked: number; deduped: number } {
+  let linked = 0;
+  let deduped = 0;
+  let changed = false;
+  for (const user of db.users) {
+    if (user.deleted_at) continue;
+    let userChanged = false;
+    const referrerId = Number(user.agent_referred_by || 0);
+    const referrer = referrerId ? db.getUserById(referrerId) : undefined;
+    if (
+      user.affiliate_role === 'agent' &&
+      referrer &&
+      !referrer.deleted_at &&
+      referrer.affiliate_role === 'manager' &&
+      !user.parent_manager_id
+    ) {
+      user.parent_manager_id = referrer.id;
+      linked++;
+      userChanged = true;
+    }
+    if (user.parent_manager_id && Number(user.agent_referred_by) === Number(user.parent_manager_id)) {
+      user.agent_referred_by = null;
+      deduped++;
+      userChanged = true;
+    }
+    if (userChanged) {
+      user.updated_at = new Date().toISOString();
+      changed = true;
+    }
+  }
+  if (changed) db.saveToFile();
+  return { linked, deduped };
 }
 
 /**

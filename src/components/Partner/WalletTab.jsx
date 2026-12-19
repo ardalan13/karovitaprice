@@ -65,12 +65,12 @@ const labelStyle = {
 const fieldStyle = { marginBottom: 14 };
 
 const TX_TYPES = {
-  DIRECT_COMMISSION: 'پورسانت فروش مستقیم',
-  MANAGER_COMMISSION: 'پورسانت مدیریت شبکه',
+  DIRECT_COMMISSION: 'پورسانت فروش مستقیم نمایندگی',
+  MANAGER_COMMISSION: 'پورسانت تیمی مدیر فروش',
   COMMISSION_REVERSAL: 'برگشت پورسانت',
-  WITHDRAWAL_LOCK: 'بلوکه برای تسویه',
+  WITHDRAWAL_LOCK: 'بلوکه‌شده برای تسویه',
   WITHDRAWAL_COMPLETED: 'تسویه پرداخت‌شده',
-  WITHDRAWAL_REFUND: 'بازگشت وجه ردشده',
+  WITHDRAWAL_REFUND: 'بازگشت وجه درخواست تسویه',
   MANUAL_ADJUSTMENT: 'تنظیم دستی',
 };
 
@@ -207,6 +207,13 @@ export function WalletTab() {
         <div className="wallet-tab__commission">
           نرخ پورسانت فعلی: نماینده {faNum(commission.agent_commission_rate ?? 0)}٪ | مدیر فروش {faNum(commission.manager_commission_rate ?? 5)}٪ | پاداش تیمی نماینده {faNum(commission.team_incentive_rate ?? 0)}٪ | حداقل برداشت {faMoney(minWithdrawal)}
         </div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 18px', marginTop: 10, fontSize: 12.5, color: 'var(--text-body, #475569)', lineHeight: 1.9 }}>
+          <span>پورسانت مستقیم نمایندگی: <b style={{ color: '#166534' }}>{faMoney(wallet?.direct_commission_total || 0)}</b></span>
+          <span>پورسانت تیمی مدیر فروش: <b style={{ color: '#6d28d9' }}>{faMoney(wallet?.team_commission_total || 0)}</b></span>
+          {((wallet?.direct_reversal_total || 0) + (wallet?.team_reversal_total || 0)) > 0 && (
+            <span>جمع برگشت پورسانت: <b style={{ color: '#991b1b' }}>{faMoney((wallet?.direct_reversal_total || 0) + (wallet?.team_reversal_total || 0))}</b></span>
+          )}
+        </div>
       </div>
 
       {!canRequest && available > 0 && (
@@ -255,7 +262,7 @@ export function WalletTab() {
                         {t.created_at ? new Date(t.created_at).toLocaleDateString('fa-IR') : '—'}
                       </td>
                       <td>
-                        <span style={{ color }}>{TX_TYPES[t.type] || t.type}</span>
+                        <span style={{ color }}>{t.type_label || TX_TYPES[t.type] || t.type}</span>
                         {pendingHold && <span title={`قابل برداشت از ${new Date(t.available_at).toLocaleDateString('fa-IR')}`} className="wallet-tab__hold"><Clock size={12} /></span>}
                       </td>
                       <td className="wallet-tab__amount">{faMoney(t.amount)}</td>

@@ -1,8 +1,8 @@
 import { db, AffiliateApplication, AffiliateApplicationType, AffiliateApplicationStatus, AffiliateSaleStatus, User } from '../db';
 import { getEffectiveAffiliateRole, isCollaborationReferralCodeDisabled, normalizeIranMobile, sanitizeUserForAffiliate } from './authService';
 import { ensureAgentReferralCode } from './hierarchyService';
-import { ensureSalesManagerCode, isActiveSalesManager } from './managerCodeService';
-import { normalizeSalesManagerCode } from './managerCodeLib';
+import { ensureSalesManagerCode, findActiveSalesManagerByCode, isActiveSalesManager, salesManagerCanonicalCode } from './managerCodeService';
+import { matchesManagerCode } from './managerCodeLib';
 import { createReferralSale, countDistinctVerifiedCustomers, parseCsvSalesText } from './salesService';
 import { settleCommissionsForSale, reverseCommissionsForSale } from './walletService';
 import { mapTypeToApi } from './applicationService';
@@ -74,7 +74,7 @@ export function listAdminRequests(filter?: { type?: string; status?: string }) {
           return m ? {
             id: m.id,
             full_name: [m.first_name, m.last_name].filter(Boolean).join(' ') || m.name || m.mobile,
-            sales_manager_code: m.sales_manager_code || null,
+            sales_manager_code: salesManagerCanonicalCode(m),
             phone: m.mobile,
           } : null;
         })() : null,
@@ -116,11 +116,18 @@ export async function reviewAffiliateRequest(
       user.affiliate_role = 'agent';
       user.affiliate_approved_at = now;
       ensureAgentReferralCode(user);
-      // اتصال خودکار به مدیر فروشی که کد او در فرم درخواست وارد شده بود
-      if (app.sales_manager_id) {
-        const manager = db.getUserById(Number(app.sales_manager_id));
-        if (manager && manager.id !== user.id && isActiveSalesManager(manager)) {
+      // اتصال خودکار به مدیر فروشی که کد او در فرم درخواست وارد شده بود (بدون بازنویسی تعارض)
+      let manager = app.sales_manager_id ? db.getUserById(Number(app.sales_manager_id)) : undefined;
+      if ((!manager || !isActiveSalesManager(manager)) && app.sales_manager_code) {
+        const lookup = findActiveSalesManagerByCode(app.sales_manager_code, user.id);
+        if (lookup.ok) manager = lookup.manager;
+      }
+      if (manager && manager.id !== user.id && isActiveSalesManager(manager)) {
+        if (!user.parent_manager_id || Number(user.parent_manager_id) === Number(manager.id)) {
           user.parent_manager_id = manager.id;
+          if (Number(user.agent_referred_by) === Number(manager.id)) {
+            user.agent_referred_by = null;
+          }
         }
       }
       void pushAgentToOdoo(user);
@@ -212,7 +219,7 @@ export function listAdminAffiliatesDirectory(filter?: { role?: string; outcome?:
       if (outcomeFilter !== 'rejected' && roleFilter && !(role === roleFilter)) return false;
 
       if (search) {
-        const hay = [u.first_name, u.last_name, u.name, u.mobile, u.email, u.referral_code, u.agent_referral_code, u.sales_manager_code, u.national_code]
+        const hay = [u.first_name, u.last_name, u.name, u.mobile, u.email, u.referral_code, u.agent_referral_code, u.sales_manager_code, ...(u.legacy_sales_manager_codes || []), u.national_code]
           .filter(Boolean)
           .join(' ')
           .toLowerCase();
@@ -361,7 +368,7 @@ export function importCsvSalesForAdmin(csvText: string, adminId: number, autoVer
         (u.mobile === normalizedPhone ||
           (u.referral_code && !isCollaborationReferralCodeDisabled(u) && u.referral_code.toUpperCase() === cleanId.toUpperCase()) ||
           (u.agent_referral_code && u.agent_referral_code.toUpperCase() === cleanId.toUpperCase()) ||
-          (u.sales_manager_code && normalizeSalesManagerCode(u.sales_manager_code) === normalizeSalesManagerCode(cleanId)) ||
+          matchesManagerCode(u, cleanId) ||
           String(u.id) === cleanId)
     );
     if (!agent) {

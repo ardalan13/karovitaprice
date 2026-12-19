@@ -77,7 +77,9 @@ export function ContractGateModal({ level = 'agent', onAccepted }) {
                 {accepted ? 'قرارداد پذیرفته شد' : LEVEL_LABEL[level]}
               </div>
               <div style={{ fontSize: 12.5, color: '#64748b', marginTop: 2 }}>
-                برای ادامه کار در پنل نمایندگی، ابتدا این قرارداد را بپذیرید.
+                {level === 'manager'
+                  ? 'برای ادامه کار در پنل مدیر فروش، ابتدا این قرارداد را بپذیرید.'
+                  : 'برای ادامه کار در پنل نمایندگی، ابتدا این قرارداد را بپذیرید.'}
               </div>
             </div>
           </div>

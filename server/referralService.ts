@@ -1,6 +1,7 @@
 import { db, User } from './db';
-import { normalizeSalesManagerCode } from './affiliate/managerCodeLib';
-import { disableCollaborationReferralCode, isCollaborationReferralCodeDisabled } from './affiliate/authService';
+import { collectManagerCodes, matchesManagerCode } from './affiliate/managerCodeLib';
+import { getEffectiveAffiliateRole, disableCollaborationReferralCode, isCollaborationReferralCodeDisabled } from './affiliate/authService';
+import { planReferralLink } from './affiliate/referralLinkPolicy';
 
 // ============================================================================
 // REFERRAL SERVICE (ماژول معرفی — فاز اول: بدون پورسانت، بدون قرارداد، بدون تاییدیه)
@@ -35,7 +36,7 @@ function existingCodes(): Set<string> {
   for (const u of db.users) {
     if (u.referral_code) used.add(u.referral_code.toUpperCase());
     if (u.agent_referral_code) used.add(u.agent_referral_code.toUpperCase());
-    if (u.sales_manager_code) used.add(u.sales_manager_code.toUpperCase());
+    for (const managerCode of collectManagerCodes(u)) used.add(managerCode);
   }
   for (const code of db.agentReferralCodeHistory || []) {
     const normalized = String(code || '').trim().toUpperCase();
@@ -83,7 +84,11 @@ export function getUserByReferralCode(input?: string | null): User | undefined {
 export function getUserByAgentReferralCode(input?: string | null): User | undefined {
   const normalized = normalizeReferralCode(input);
   if (!normalized) return undefined;
-  return db.users.find(u => !u.deleted_at && u.agent_referral_code && u.agent_referral_code.toUpperCase() === normalized);
+  return db.users.find(
+    (u) =>
+      !u.deleted_at &&
+      ((u.agent_referral_code && u.agent_referral_code.toUpperCase() === normalized) || matchesManagerCode(u, normalized))
+  );
 }
 
 export type ReferralCodeKind = 'affiliate' | 'agent' | 'sales_manager';
@@ -103,28 +108,43 @@ export function resolveReferralCode(input?: string | null): ResolvedReferralCode
     return { ok: false, reason: 'invalid', message: 'کد معرف نامعتبر است.' };
   }
 
-  const affiliateCodeMatches = db.users.filter(
-    u => !u.deleted_at && u.referral_code && u.referral_code.toUpperCase() === normalized
-  );
-  const disabledAffiliateMatches = affiliateCodeMatches.filter(u => isCollaborationReferralCodeDisabled(u));
-  const affiliateMatches = affiliateCodeMatches.filter(u => !isCollaborationReferralCodeDisabled(u));
-  const agentMatches = db.users.filter(
-    u => !u.deleted_at && u.agent_referral_code && u.agent_referral_code.toUpperCase() === normalized
-  );
-  // کد اختصاصی مدیران فروش نیز یک کد معرف معتبر است (علاوه بر کد همکاری و کد نمایندگی)
-  const managerMatches = db.users.filter(
-    u => !u.deleted_at && normalizeSalesManagerCode(u.sales_manager_code) === normalized
-  );
+  const activeMatches = new Map<number, { user: User; kinds: ReferralCodeKind[]; collab: boolean; agent: boolean; manager: boolean }>();
+  const disabledCollabMatches: User[] = [];
 
-  if (agentMatches.length === 0 && managerMatches.length === 0 && affiliateMatches.length === 0 && disabledAffiliateMatches.length > 0) {
-    return {
-      ok: false,
-      reason: 'inactive',
-      message: 'این کد همکاری در فروش غیرفعال است؛ لطفاً از کد معرف نمایندگی استفاده کنید.',
-    };
+  for (const u of db.users) {
+    if (u.deleted_at) continue;
+    const collabRaw = u.referral_code ? normalizeReferralCode(u.referral_code) : '';
+    const agentRaw = u.agent_referral_code ? normalizeReferralCode(u.agent_referral_code) : '';
+    const collabMatch = Boolean(collabRaw && collabRaw === normalized);
+    const agentMatch = Boolean(agentRaw && agentRaw === normalized);
+    const managerMatch = matchesManagerCode(u, normalized);
+    if (!collabMatch && !agentMatch && !managerMatch) continue;
+
+    const collabActive = collabMatch && !isCollaborationReferralCodeDisabled(u);
+    if (collabMatch && !collabActive && !agentMatch && !managerMatch) {
+      disabledCollabMatches.push(u);
+      continue;
+    }
+
+    const entry = activeMatches.get(u.id) || { user: u, kinds: [], collab: false, agent: false, manager: false };
+    if (collabActive) { entry.collab = true; entry.kinds.push('affiliate'); }
+    if (agentMatch) { entry.agent = true; entry.kinds.push('agent'); }
+    if (managerMatch) { entry.manager = true; entry.kinds.push('sales_manager'); }
+    activeMatches.set(u.id, entry);
   }
 
-  if (affiliateMatches.length > 1 || agentMatches.length > 1 || managerMatches.length > 1) {
+  if (activeMatches.size === 0) {
+    if (disabledCollabMatches.length > 0) {
+      return {
+        ok: false,
+        reason: 'inactive',
+        message: 'این کد همکاری در فروش غیرفعال است؛ لطفاً از کد معرف نمایندگی یا مدیر فروش استفاده کنید.',
+      };
+    }
+    return { ok: false, reason: 'not_found', message: 'کد معرف یافت نشد.' };
+  }
+
+  if (activeMatches.size > 1) {
     return {
       ok: false,
       reason: 'ambiguous',
@@ -132,32 +152,20 @@ export function resolveReferralCode(input?: string | null): ResolvedReferralCode
     };
   }
 
-  const matched = new Map<number, { user: User; kinds: ReferralCodeKind[] }>();
-  const record = (users: User[], kind: ReferralCodeKind) => {
-    for (const u of users) {
-      const entry = matched.get(u.id) || { user: u, kinds: [] };
-      entry.kinds.push(kind);
-      matched.set(u.id, entry);
-    }
-  };
-  record(affiliateMatches, 'affiliate');
-  record(agentMatches, 'agent');
-  record(managerMatches, 'sales_manager');
-
-  if (matched.size > 1) {
-    return {
-      ok: false,
-      reason: 'ambiguous',
-      message: 'این کد معرف هم به همکاری در فروش و هم به نمایندگی تعلق دارد؛ با پشتیبانی تماس بگیرید.',
-    };
-  }
-
-  const only = matched.values().next().value;
+  const only = activeMatches.values().next().value;
   if (!only) return { ok: false, reason: 'not_found', message: 'کد معرف یافت نشد.' };
 
-  // در حالت نادرِ یکسان بودن کد یک کاربر در چند فضای نام، اولویت با نمایندگی است.
-  const priority: ReferralCodeKind[] = ['agent', 'sales_manager', 'affiliate'];
-  const kind = priority.find(k => only.kinds.includes(k)) || 'affiliate';
+  const role = only.user.affiliate_role;
+  let kind: ReferralCodeKind = 'affiliate';
+  if ((role === 'manager' || only.user.role === 'admin') && (only.manager || only.agent)) {
+    kind = 'sales_manager';
+  } else if (only.agent) {
+    kind = 'agent';
+  } else if (only.manager) {
+    kind = 'sales_manager';
+  } else if (only.collab) {
+    kind = 'affiliate';
+  }
   return { ok: true, kind, user: only.user };
 }
 
@@ -388,29 +396,32 @@ export function registerReferral(referredUserId: number, referralCode: string): 
   }
 
   const referrer = resolved.user;
-  if (referrer.id === referredUserId) {
-    return { success: false, message: 'امکان استفاده از کد معرف خودتان وجود ندارد.' };
+  const plan = planReferralLink(
+    {
+      id: referrer.id,
+      effective_role: getEffectiveAffiliateRole(referrer),
+    },
+    {
+      id: referredUser.id,
+      effective_role: getEffectiveAffiliateRole(referredUser),
+      referredBy: referredUser.referredBy,
+      agent_referred_by: referredUser.agent_referred_by,
+      parent_manager_id: referredUser.parent_manager_id,
+    }
+  );
+  if (!plan.ok) {
+    return { success: false, message: plan.message };
   }
 
-  if (referredUser.referredBy || referredUser.agent_referred_by) {
-    return { success: false, message: 'برای این کاربر قبلاً کد معرف ثبت شده است.' };
-  }
-
-  if (resolved.kind === 'agent' || resolved.kind === 'sales_manager') {
-    referredUser.agent_referred_by = referrer.id;
-  } else {
-    referredUser.referredBy = referrer.id;
-  }
+  if (plan.updates.agent_referred_by !== undefined) referredUser.agent_referred_by = plan.updates.agent_referred_by;
+  if (plan.updates.referredBy !== undefined) referredUser.referredBy = plan.updates.referredBy;
+  if (plan.updates.parent_manager_id !== undefined) referredUser.parent_manager_id = plan.updates.parent_manager_id;
   referredUser.updated_at = new Date().toISOString();
   db.saveToFile();
 
   return {
     success: true,
-    message: resolved.kind === 'agent'
-      ? 'کد معرف نمایندگی با موفقیت ثبت شد.'
-      : resolved.kind === 'sales_manager'
-        ? 'کد معرف مدیر فروش با موفقیت ثبت شد.'
-        : 'کد معرف همکاری در فروش با موفقیت ثبت شد.',
+    message: plan.message,
     data: {
       user_id: referrer.id,
       referral_code: referrer.referral_code || null,

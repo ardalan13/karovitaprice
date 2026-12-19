@@ -79,3 +79,48 @@ export function buildSalesManagerCodeCandidates(fullName: string, userId: number
   addVariants(`SM${userId}`);
   return [...new Set(out)].filter((c) => c.length >= 3 && c.length <= SALES_MANAGER_CODE_MAX_LENGTH);
 }
+
+
+/** شکل حداقلی کاربر برای تطبیق کد مدیر فروش (برای تست‌های خالص) */
+export interface ManagerCodeCarrier {
+  agent_referral_code?: string | null;
+  sales_manager_code?: string | null;
+  legacy_sales_manager_codes?: string[] | null;
+}
+
+/** یکدست‌سازی فهرست کدهای legacy و حذف تکراری/خالی */
+export function normalizeManagerCodeList(list?: string[] | null): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of list || []) {
+    const code = normalizeSalesManagerCode(raw);
+    if (!code || seen.has(code)) continue;
+    seen.add(code);
+    out.push(code);
+  }
+  return out;
+}
+
+/**
+ * همه کدهای قابل‌قبول یک مدیر: کد یکپارچه agent_referral_code، آینه sales_manager_code
+ * و کدهای قدیمی legacy_sales_manager_codes (برای سازگاری لینک‌های قبلی).
+ */
+export function collectManagerCodes(user?: ManagerCodeCarrier | null): string[] {
+  if (!user) return [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of [user.agent_referral_code, user.sales_manager_code, ...(user.legacy_sales_manager_codes || [])]) {
+    const code = normalizeSalesManagerCode(raw);
+    if (!code || seen.has(code)) continue;
+    seen.add(code);
+    out.push(code);
+  }
+  return out;
+}
+
+/** آیا کد واردشده (با هر شکل نوشتاری) متعلق به این کاربر است؟ */
+export function matchesManagerCode(user: ManagerCodeCarrier | null | undefined, input?: string | null): boolean {
+  const normalized = normalizeSalesManagerCode(input);
+  if (!normalized) return false;
+  return collectManagerCodes(user).includes(normalized);
+}
