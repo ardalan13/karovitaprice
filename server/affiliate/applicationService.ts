@@ -1,5 +1,5 @@
 import { db, AffiliateApplication, AffiliateApplicationType } from '../db';
-import { getEffectiveAffiliateRole, normalizeIranMobile, normalizeNationalCode, isValidIranianNationalCode } from './authService';
+import { getEffectiveAffiliateRole, normalizeIranMobile, normalizeNationalCode, isValidIranianNationalCode, isCollaborationReferralCodeDisabled } from './authService';
 import { countDistinctVerifiedCustomers, getDistinctVerifiedSalesForAgent } from './salesService';
 import { findActiveSalesManagerByCode } from './managerCodeService';
 import { getReferredUsers, countReferredPaidOrders } from '../referralService';
@@ -312,6 +312,7 @@ export function getAffiliateDashboardSummary(userId: number) {
     effective_role: effectiveRole,
     affiliate_role: user.affiliate_role || 'user',
     referral_code: user.referral_code || null,
+    referral_code_active: !isCollaborationReferralCodeDisabled(user),
     sales_manager_code: user.sales_manager_code || null,
     parent_manager_id: user.parent_manager_id || null,
     referred_count: referredCount,

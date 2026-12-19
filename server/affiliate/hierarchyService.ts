@@ -1,5 +1,5 @@
 import { db, User } from '../db';
-import { sanitizeUserForAffiliate } from './authService';
+import { disableCollaborationReferralCode, sanitizeUserForAffiliate } from './authService';
 import { generateRandomAgentReferralCode } from './agentCodeLib';
 
 /**
@@ -28,9 +28,12 @@ function collectUsedCodes(excludeUserId?: number): Set<string> {
  * در تاریخچه دائمی ثبت می‌شود تا پس از حذف/تغییر کاربر هرگز بازاستفاده نشود.
  */
 export function ensureAgentReferralCode(user: User): string {
+  // با نماینده/مدیر شدن، کد همکاری در فروش غیرفعال می‌شود اما حذف نمی‌شود.
+  const policyChanged = disableCollaborationReferralCode(user);
   if (user.agent_referral_code && user.agent_referral_code.trim()) {
     const existing = user.agent_referral_code.trim().toUpperCase();
-    if (db.rememberAgentReferralCode(existing)) {
+    const historyChanged = db.rememberAgentReferralCode(existing);
+    if (historyChanged || policyChanged) {
       user.updated_at = new Date().toISOString();
       db.saveToFile();
     }

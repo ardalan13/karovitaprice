@@ -75,10 +75,28 @@ export function ColleagueDetailsModal({ colleagueId, title, onClose }) {
             <h2 style={{ margin: 0, fontSize: '1.1rem' }}>جزئیات همکار: {title}</h2>
             <p style={{ margin: '4px 0 0', fontSize: '0.85rem', opacity: 0.7 }}>
               کد معرف: <code style={{ background: 'rgba(59, 130, 246, 0.12)', padding: '2px 6px', borderRadius: '4px' }}>{colleague.referral_code || '—'}</code>
+              {colleague.referral_code_active === false && (
+                <span
+                  style={{
+                    marginRight: '6px',
+                    padding: '2px 7px',
+                    borderRadius: '6px',
+                    background: 'rgba(245, 158, 11, 0.14)',
+                    color: '#92400e',
+                    fontSize: '0.78rem',
+                  }}
+                >
+                  غیرفعال (نماینده/مدیر فروش)
+                </span>
+              )}
               {' | '}
-              <a href={colleague.referral_link} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--primary)', textDecoration: 'none' }}>
-                <ExternalLink size={12} style={{ verticalAlign: 'middle', marginRight: '4px' }} /> لینک دعوت
-              </a>
+              {colleague.referral_code_active === false || !colleague.referral_link ? (
+                <span style={{ opacity: 0.65, fontSize: '0.82rem' }}>لینک دعوت غیرفعال است</span>
+              ) : (
+                <a href={colleague.referral_link} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--primary)', textDecoration: 'none' }}>
+                  <ExternalLink size={12} style={{ verticalAlign: 'middle', marginRight: '4px' }} /> لینک دعوت
+                </a>
+              )}
             </p>
           </div>
           <button className="btn-ghost" onClick={onClose} style={{ padding: '6px' }}><X size={20} /></button>

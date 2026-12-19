@@ -72,6 +72,7 @@ import {
 } from './referralService';
 import { createAffiliateRouter } from './affiliate/routes';
 import { getEffectiveAffiliateRole } from './affiliate/authService';
+import { getReferredCustomerDetailsForViewer } from './affiliate/customerDetailsService';
 import { getAffiliateDashboardSummary } from './affiliate/applicationService';
 import { attributePaidOrderToAgent } from './affiliate/onlineAttribution';
 import { assertNationalCodeAvailable, normalizeNationalCodeInput } from './nationalCodeService';
@@ -5507,6 +5508,18 @@ router.get('/partner/me', authMiddleware, (req: Request, res: Response) => {
     referred_by: user.referredBy ?? null,
     affiliate_summary: getAffiliateDashboardSummary(user.id),
   });
+});
+
+// 1.1 نماینده/مدیر فروش: جزئیات کامل یک مشتری معرفی‌شده (با کنترل دسترسی سمت سرور)
+router.get('/partner/customer-details', authMiddleware, (req: Request, res: Response) => {
+  const user = (req as any).user as User;
+  const agentId = typeof req.query.agent_id === 'string' ? req.query.agent_id : '';
+  const key = typeof req.query.key === 'string' ? req.query.key : '';
+  const result = getReferredCustomerDetailsForViewer(user.id, agentId, key);
+  if (!result.ok) {
+    return res.status(result.status).json({ code: result.code, message: result.error });
+  }
+  return res.json({ details: result.details });
 });
 
 // 2. کاربر: ثبت کد معرف یکی‌یک‌بار

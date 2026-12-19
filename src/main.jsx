@@ -227,7 +227,18 @@ function Auth({ defaultIntent }) {
       if (r?.referral?.applied) {
         try {
           localStorage.removeItem('karovita_pending_ref');
-          localStorage.setItem('karovita_referral_notice', 'کد معرف با موفقیت ثبت شد.');
+          localStorage.setItem(
+            'karovita_referral_notice',
+            JSON.stringify({ type: 'success', message: r?.referral?.message || 'کد معرف با موفقیت ثبت شد.' })
+          );
+        } catch {}
+      } else if (pendingRefCode && r?.referral?.attempted && r?.referral?.message?.includes('غیرفعال')) {
+        try {
+          localStorage.removeItem('karovita_pending_ref');
+          localStorage.setItem(
+            'karovita_referral_notice',
+            JSON.stringify({ type: 'error', message: r.referral.message })
+          );
         } catch {}
       }
 

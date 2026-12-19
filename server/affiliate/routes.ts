@@ -847,9 +847,16 @@ export function createAffiliateRouter(
     const { referral_code, customer_name, customer_phone, product_name, invoice_amount, invoice_number, external_odoo_id } =
       req.body || {};
     const resolvedCode = resolveReferralCode(referral_code);
-    const agent = resolvedCode.ok ? resolvedCode.user : undefined;
-    if (!agent) {
-      return res.status(404).json({ code: 'AGENT_NOT_FOUND', message: 'نماینده با این کد معرف یافت نشد.' });
+    if (!resolvedCode.ok) {
+      const inactive = resolvedCode.reason === 'inactive';
+      return res.status(inactive ? 400 : 404).json({
+        code: inactive ? 'REFERRAL_CODE_INACTIVE' : 'AGENT_NOT_FOUND',
+        message: resolvedCode.message || 'نماینده با این کد معرف یافت نشد.',
+      });
+    }
+    const agent = resolvedCode.user;
+    if (resolvedCode.kind === 'affiliate') {
+      return res.status(400).json({ code: 'REFERRAL_CODE_NOT_AGENT', message: 'این کد معرف همکاری در فروش است، نه کد معرف نمایندگی.' });
     }
     const agentRole = getEffectiveAffiliateRole(agent);
     if (agentRole !== 'agent' && agentRole !== 'manager' && agent.role !== 'admin') {

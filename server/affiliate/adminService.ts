@@ -1,5 +1,5 @@
 import { db, AffiliateApplication, AffiliateApplicationType, AffiliateApplicationStatus, AffiliateSaleStatus, User } from '../db';
-import { getEffectiveAffiliateRole, normalizeIranMobile, sanitizeUserForAffiliate } from './authService';
+import { getEffectiveAffiliateRole, isCollaborationReferralCodeDisabled, normalizeIranMobile, sanitizeUserForAffiliate } from './authService';
 import { ensureAgentReferralCode } from './hierarchyService';
 import { ensureSalesManagerCode, isActiveSalesManager } from './managerCodeService';
 import { normalizeSalesManagerCode } from './managerCodeLib';
@@ -359,7 +359,7 @@ export function importCsvSalesForAdmin(csvText: string, adminId: number, autoVer
       u =>
         !u.deleted_at &&
         (u.mobile === normalizedPhone ||
-          (u.referral_code && u.referral_code.toUpperCase() === cleanId.toUpperCase()) ||
+          (u.referral_code && !isCollaborationReferralCodeDisabled(u) && u.referral_code.toUpperCase() === cleanId.toUpperCase()) ||
           (u.agent_referral_code && u.agent_referral_code.toUpperCase() === cleanId.toUpperCase()) ||
           (u.sales_manager_code && normalizeSalesManagerCode(u.sales_manager_code) === normalizeSalesManagerCode(cleanId)) ||
           String(u.id) === cleanId)
