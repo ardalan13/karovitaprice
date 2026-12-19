@@ -12,6 +12,7 @@ import {
   getEffectiveAffiliateRole,
 } from './authService';
 import { assignParentManager, getManagerTeam } from './hierarchyService';
+import { getManagerTeamAgentFullInfo } from './managerTeamService';
 import { findActiveSalesManagerByCode, salesManagerPublicSummary } from './managerCodeService';
 import {
   submitAgentRequest,
@@ -458,6 +459,26 @@ export function createAffiliateRouter(
     }
     const team = getManagerTeam(user.id);
     return res.json({ count: team.length, team, my_code: user.sales_manager_code || null });
+  });
+
+  // اطلاعات کامل یک نماینده زیرمجموعه (تیم من) + مشتریان و اشتراک‌های آن‌ها
+  router.get('/affiliate/manager/team/:agentId/full-info', authMiddleware, (req: Request, res: Response) => {
+    const user = (req as any).user as User;
+    if (!isManager(user)) {
+      return res.status(403).json({
+        code: 'MANAGER_ROLE_REQUIRED',
+        message: 'دسترسی فقط برای مدیران فروش (سطح ۲) یا ادمین مجاز است.',
+      });
+    }
+    const agentId = Number(req.params.agentId);
+    if (!Number.isInteger(agentId) || agentId < 1) {
+      return res.status(400).json({ code: 'INVALID_AGENT_ID', message: 'شناسه نماینده نامعتبر است.' });
+    }
+    const result = getManagerTeamAgentFullInfo(user.id, agentId);
+    if (!result.ok) {
+      return res.status(result.status).json({ code: result.code, message: result.error });
+    }
+    return res.json({ info: result.info });
   });
 
   router.post('/affiliate/manager/assign', authMiddleware, adminMiddleware, (req: Request, res: Response) => {

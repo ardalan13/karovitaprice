@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Copy, Crown, Link2, Users } from 'lucide-react';
+import { Copy, Crown, Info, Link2, Users } from 'lucide-react';
 import { api } from '../../services/api';
+import { AgentFullInfoModal } from './AgentFullInfoModal';
 
 const faNum = (n) => {
   try {
@@ -60,6 +61,7 @@ export function ManagerTeamView() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [copied, setCopied] = useState('');
+  const [infoAgent, setInfoAgent] = useState(null); // نماینده‌ای که مودال اطلاعات کاملش باز است
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -145,6 +147,7 @@ export function ManagerTeamView() {
                 <th style={th}>مشتری تاییدشده</th>
                 <th style={th}>پورسانت مدیریت شما</th>
                 <th style={th}>وضعیت</th>
+                <th style={th}>عملیات</th>
               </tr>
             </thead>
             <tbody>
@@ -157,6 +160,16 @@ export function ManagerTeamView() {
                   <td style={td}>{faNum(m.verified_customers_count || 0)}</td>
                   <td style={{ ...td, color: '#166534', fontWeight: 600 }}>{`${faNum(m.manager_commission_earned || 0)} تومان`}</td>
                   <td style={td}>{m.affiliate_role || m.effective_role || '—'}</td>
+                  <td style={td}>
+                    <button
+                      type="button"
+                      style={btnGhost}
+                      onClick={() => setInfoAgent(m)}
+                    >
+                      <Info size={14} style={{ verticalAlign: 'middle', marginLeft: 4 }} />
+                      اطلاعات کامل
+                    </button>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -168,6 +181,14 @@ export function ManagerTeamView() {
         <Users size={14} />
         <span>تعداد زیرمجموعه: {faNum(team.length)}</span>
       </div>
+
+      {infoAgent ? (
+        <AgentFullInfoModal
+          agentId={infoAgent.id}
+          agentName={[infoAgent.first_name, infoAgent.last_name].filter(Boolean).join(' ') || infoAgent.full_name || infoAgent.mobile}
+          onClose={() => setInfoAgent(null)}
+        />
+      ) : null}
     </div>
   );
 }
