@@ -1658,9 +1658,69 @@ class Database {
     const user = this.getUserById(userId);
     if (!user) return false;
     const mobile = user.mobile;
+    const normalizedMobile = String(mobile || '').replace(/\D/g, '').replace(/^98/, '0').replace(/^9(\d{9})$/, '0$1');
 
     // کد معرف نمایندگی کاربر حذف‌شده برای همیشه رزرو می‌ماند تا به کاربر دیگری داده نشود.
     this.rememberAgentReferralCode(user.agent_referral_code);
+
+    // 0. پاکسازی کامل تاریخچه نمایندگی:
+    //    - فروش‌هایی که این کاربر مشتری آن‌هاست (با موبایل) یا صاحب آن‌هاست (نماینده/مدیر)
+    //    - پورسانت‌های صادرشده برای آن فروش‌ها: فقط موارد تسویه‌نشده برمی‌گردد؛
+    //      هر مبلغی که قبلاً تسویه/پرداخت شده دست نمی‌خورد.
+    //    - کیف پول، تراکنش‌ها و درخواست‌های تسویه خود کاربر
+    const relatedSales = (this.affiliateSales || []).filter((sale) => {
+      const saleMobile = String(sale.customer_mobile || '').replace(/\D/g, '').replace(/^98/, '0').replace(/^9(\d{9})$/, '0$1');
+      return Number(sale.agent_id) === Number(userId) || (normalizedMobile && saleMobile === normalizedMobile);
+    });
+
+    const iso = new Date().toISOString();
+    const removedSaleIds = new Set<number>();
+    for (const sale of relatedSales) {
+      const saleTxs = (this.walletTransactions || []).filter((t) => Number(t.sale_id) === Number(sale.id));
+      // مانده خالص این فروش = پورسانت‌های مثبت + برگشت‌های منفی قبلی.
+      // اگر خالص صفر یا منفی باشد (قبلاً برگشت خورده)، فقط سابقه حذف می‌شود و کیف پول دست نمی‌خورد.
+      const netByWallet = new Map<number, number>();
+      for (const tx of saleTxs) {
+        if (tx.type !== 'DIRECT_COMMISSION' && tx.type !== 'MANAGER_COMMISSION' && tx.type !== 'COMMISSION_REVERSAL') continue;
+        netByWallet.set(Number(tx.wallet_id), (netByWallet.get(Number(tx.wallet_id)) || 0) + Number(tx.amount || 0));
+      }
+      // فقط پورسانت تسویه‌نشده برمی‌گردد: مبلغ خالص باید هنوز در کیف پول موجود باشد.
+      // اگر قبلاً پرداخت/تسویه شده باشد، این فروش دست نمی‌خورد تا سابقه مالی پرداخت‌شده از بین نرود.
+      const allStillInWallet = [...netByWallet.entries()].every(([walletId, net]) => {
+        if (net <= 0) return true;
+        const wallet = (this.wallets || []).find(w => Number(w.id) === Number(walletId));
+        if (!wallet) return true;
+        const held = Number(wallet.pending_balance || 0) + Number(wallet.available_balance || 0);
+        return held >= net;
+      });
+      if (!allStillInWallet) continue;
+
+      for (const [walletId, net] of netByWallet.entries()) {
+        if (net <= 0) continue;
+        const wallet = (this.wallets || []).find(w => Number(w.id) === Number(walletId));
+        if (!wallet) continue;
+        // اول از موجودی در انتظار، بعد از قابل برداشت
+        let left = net;
+        const fromPending = Math.min(left, Number(wallet.pending_balance || 0));
+        wallet.pending_balance = Number(wallet.pending_balance || 0) - fromPending;
+        left -= fromPending;
+        if (left > 0) wallet.available_balance = Math.max(0, Number(wallet.available_balance || 0) - left);
+        wallet.total_earned = Math.max(0, Number(wallet.total_earned || 0) - net);
+        wallet.updated_at = iso;
+      }
+      removedSaleIds.add(Number(sale.id));
+    }
+    if (removedSaleIds.size > 0) {
+      this.walletTransactions = (this.walletTransactions || []).filter(
+        (t) => !t.sale_id || !removedSaleIds.has(Number(t.sale_id))
+      );
+      this.affiliateSales = (this.affiliateSales || []).filter(s => !removedSaleIds.has(Number(s.id)));
+    }
+    this.walletTransactions = (this.walletTransactions || []).filter(t => Number(t.user_id) !== Number(userId));
+    this.wallets = (this.wallets || []).filter(w => Number(w.user_id) !== Number(userId));
+    this.payoutRequests = (this.payoutRequests || []).filter(p => Number(p.user_id) !== Number(userId));
+    this.affiliateApplications = (this.affiliateApplications || []).filter(a => Number(a.user_id) !== Number(userId));
+    this.affiliateContractAcceptances = (this.affiliateContractAcceptances || []).filter(a => Number(a.user_id) !== Number(userId));
 
     // 1. Remove user from users array
     this.users = (this.users || []).filter(u => u.id !== userId);
